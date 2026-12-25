@@ -451,6 +451,12 @@ test('API-token environment and notification metadata never echoes stored creden
 });
 
 test('API tokens use connection metadata but cannot configure credentials or download raw Check exports', async (t) => {
+  const previousKey = process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY;
+  process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+  t.after(() => {
+    if (previousKey === undefined) delete process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY;
+    else process.env.DATABASE_CREDENTIALS_ENCRYPTION_KEY = previousKey;
+  });
   const { as, editor, viewer, projectA, token } = await fixture(t);
   const connections = '/projects/' + projectA.id + '/connections';
   const payload = {

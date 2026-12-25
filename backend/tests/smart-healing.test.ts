@@ -1,3 +1,4 @@
+import '../src/setup-playwright-env';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
@@ -32,7 +33,7 @@ test('V2 safe prefix excludes known mutating GET, terminal controls, SQL and sta
  assert(healingPrefixSafe(steps,1,check.url));assert(!healingPrefixSafe([{action:'goto',value:origin+'/cart-add/item?add-to-cart=1'},step],1,check.url));assert(!healingPrefixSafe([{action:'click',selector:'#add-to-cart'},step],1,check.url));assert(!healingPrefixSafe([{action:'executeSql'} as Step,step],1,check.url));assert.deepEqual(healingAnchors({action:'click',selector:old}),[]);
 });
 test('real Chrome passive observation: exact unique semantic candidate, no action/requests during collect; ambiguous/deleted/forged metadata rejected',async()=>{
- const browser=await chromium.launch({executablePath:process.env.WT_SMART_CHROMIUM??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});try{const page=await browser.newPage();let requests=0;let html='';await page.route(origin+'/**',async route=>{requests++;await route.fulfill({contentType:'text/html; charset=utf-8',body:html})});
+ const browser=await chromium.launch({headless:true});try{const page=await browser.newPage();let requests=0;let html='';await page.route(origin+'/**',async route=>{requests++;await route.fulfill({contentType:'text/html; charset=utf-8',body:html})});
  const show=async(body:string)=>{html=body;await page.goto(origin+'/heal');};
  await show('<button data-testid="old-price">Показать цену</button>');const b=await collectSmartHealingBaseline(page,step,prev);assert.equal(b?.anchor,anchor);assert.equal(await collectSmartHealingBaseline(page,{...step,elementText:'Посторонняя кнопка'},prev),undefined);
  await show('<button data-testid="new-price" onclick="fetch(\'/mutate\')">Показать цену</button>');const before=requests;const h=await collectSmartHealingObservation(page,step,source,origin);assert.equal(h?.candidates[0].selector,replacement);assert.equal(requests,before);assert.equal(h?.anchor,anchor);

@@ -1,3 +1,4 @@
+import '../src/setup-playwright-env';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -39,7 +40,7 @@ test('smart locator does not permit positional/fallback selection; ordinary scop
 });
 
 test('real Playwright browser: actual search selector, SPA, scoped repeated controls, iframe + open shadow, stable markup and fail closed',async()=>{
- const browser=await chromium.launch({executablePath:process.env.WT_SMART_CHROMIUM??'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});
+ const browser=await chromium.launch({headless:true});
  try{
  const page=await browser.newPage();
  await page.setContent(`<form><input placeholder="Название или задача"><button>Искать</button></form><main id="state"></main><script>document.querySelector('form').addEventListener('submit',e=>{e.preventDefault();document.querySelector('#state').innerHTML='<div data-testid="product-price">1 280 ₽</div>'})</script>`);

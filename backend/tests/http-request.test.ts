@@ -44,7 +44,9 @@ test('HTTP request resolves typed JSON variables, captures values and evaluates 
         assert.equal(body.enabled, true);
         assert.equal(body.id, 42);
         response.writeHead(201, { 'content-type': 'application/json', 'x-resource-id': '42' });
-        response.end(JSON.stringify({ id: 42, enabled: true, user: { name: 'Ada' } }));
+        // Return the fixture listening port as a numeric ID so authenticated capture
+        // deterministically overlaps a URL component that must be redacted.
+        response.end(JSON.stringify({ id: request.socket.localPort, enabled: true, user: { name: 'Ada' } }));
       });
     }, async (baseUrl) => {
       const step: Step = {
@@ -66,16 +68,19 @@ test('HTTP request resolves typed JSON variables, captures values and evaluates 
       assert.equal(result.failed, false);
       assert.equal(result.summary.status, 201);
       assert.equal(result.summary.assertions.length, 3);
-      assert.equal(context.resolve('USER_ID_OUT')?.value, 42);
+      const capturedId = Number(new URL(baseUrl).port);
+      assert.equal(context.resolve('USER_ID_OUT')?.value, capturedId);
       assert.equal(context.resolve('USER_ID_OUT')?.secret, true);
       assert.deepEqual(bindNamedParameters('SELECT id FROM users WHERE id = :userId', {
         userId: context.resolveSqlParameter('{{USER_ID_OUT}}')
       }, 'POSTGRESQL'), {
-        sql: 'SELECT id FROM users WHERE id = $1', values: [42]
+        sql: 'SELECT id FROM users WHERE id = $1', values: [capturedId]
       });
       assert.ok(!JSON.stringify(result.summary).includes('do-not-leak'));
       assert.ok(!result.summary.url.includes('API_TOKEN'));
-      assert.equal(new URL(result.summary.url).searchParams.get('token'), '[redacted]');
+      // Summary is display-only, not a navigable URL: secret capture may mask the port.
+      assert.equal(result.summary.url, 'http://127.0.0.1:••••••/[redacted]?token=%5Bredacted%5D');
+      assert.ok(!result.summary.url.includes(String(capturedId)));
     });
   } finally {
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;

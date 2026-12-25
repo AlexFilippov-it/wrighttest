@@ -34,6 +34,7 @@ jobs:
       DATABASE_URL: postgresql://postgres:ci-postgres-password@localhost:5432/playwright_testing
       REDIS_HOST: localhost
       REDIS_PORT: 6379
+      PLAYWRIGHT_BROWSERS_PATH: '0'
 
     steps:
       - uses: actions/checkout@v4
