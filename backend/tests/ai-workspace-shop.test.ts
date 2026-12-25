@@ -2,6 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {workspaceJobSchema,workspacePlanVersion} from '../src/services/ai-workspace-policy';
 import {normalizeShopTask,shopPlan,shopChecks,shopSuiteConfig,shopCron,exactShopCheck,shopOrderId} from '../src/services/ai-workspace-shop';
+import prisma from '../src/prisma';
+import redis from '../src/redis';
+import {testQueue} from '../src/queue/queue';
+
+test.after(async()=>{
+ await testQueue.close();
+ redis.disconnect();
+ await prisma.$disconnect();
+});
 const origin='http://127.0.0.1:49123';
 process.env.NODE_ENV='test';
 process.env.WRIGHTTEST_DATABASE_TEST_MODE='1';

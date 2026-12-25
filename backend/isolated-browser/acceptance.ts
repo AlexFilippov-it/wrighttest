@@ -27,11 +27,11 @@ function makeFixture(suffix:string){
 const getJobs=()=>exec(['ps','--filter','label=io.wrighttest.isolated-browser.job','--format','{{.Names}}']).split('\n').filter(Boolean);
 const getStats=(names:string[])=>exec(['stats','--no-stream','--format','{{.Name}} {{.MemUsage}} {{.CPUPerc}}',...names]);
 async function main(){
+  const baseImage=exec(['image','inspect','--format','{{.Size}}','mcr.microsoft.com/playwright:v1.61.0-jammy@sha256:264136758e43332108f6420f82c47f639f619ca65301065ceade677763f477ec']);
+  const runtimeImage=exec(['image','inspect','--format','{{.Size}}','wrighttest-isolated-browser:1.61.0-v2']);
   const a=makeFixture('A'),b=makeFixture('B');
   process.env.NODE_ENV='test';process.env.WRIGHTTEST_ISOLATED_BROWSER_ENABLED='1';
   const empty=getJobs();
-  const baseImage=exec(['image','inspect','--format','{{.Size}}','mcr.microsoft.com/playwright:v1.61.0-jammy']);
-  const runtimeImage=exec(['image','inspect','--format','{{.Size}}','wrighttest-isolated-browser:1.61.0-v2']);
   const evidence:Record<string,unknown>={idleJobs:empty.length,imageBaseBytes:Number(baseImage),imageTotalBytes:Number(runtimeImage),imageDeltaBytes:Number(runtimeImage)-Number(baseImage)};
   for(const [fixture,other,name] of [[a,b,'A'],[b,a,'B']] as const){
     process.env.WRIGHTTEST_ISOLATED_BROWSER_TEST_NETWORK=fixture.network;

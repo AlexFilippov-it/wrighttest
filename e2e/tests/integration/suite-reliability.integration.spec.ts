@@ -46,7 +46,7 @@ async function startSuite(workspace: { adminApi: import('@playwright/test').APIR
 async function getSuiteRun(id: string) {
   const run = await prisma.suiteRun.findUnique({
     where: { id },
-    select: { id: true, status: true, error: true, testRuns: { select: { id: true, testId: true, status: true, suiteOrder: true } } }
+    select: { id: true, status: true, error: true, testRuns: { orderBy: { suiteOrder: 'asc' }, select: { id: true, testId: true, status: true, suiteOrder: true } } }
   });
   if (!run) throw new Error(`SuiteRun ${id} disappeared during the isolated integration test.`);
   return run as SuiteRunResponse;
@@ -124,6 +124,21 @@ test('parallel sequential Suite Runs keep output values isolated', async ({ work
     expect(resultB.status, resultB.error ?? '').toBe('PASSED');
     expect(resultA.testRuns.map((run) => run.testId)).toEqual([sourceA, target]);
     expect(resultB.testRuns.map((run) => run.testId)).toEqual([sourceB, target]);
+    // Relation traversal without orderBy is unspecified in PostgreSQL. Verify the
+    // public API preserves the persisted Suite order independently of DB row order.
+    const [apiA, apiB] = await Promise.all([
+      workspace.adminApi.get(`/suite-runs/${runA}`),
+      workspace.adminApi.get(`/suite-runs/${runB}`)
+    ]);
+    expect(apiA.ok()).toBe(true);
+    expect(apiB.ok()).toBe(true);
+    const [responseA, responseB] = await Promise.all([apiA.json(), apiB.json()]) as [SuiteRunResponse, SuiteRunResponse];
+    expect(responseA.testRuns.map(({ testId, suiteOrder }) => ({ testId, suiteOrder }))).toEqual([
+      { testId: sourceA, suiteOrder: 0 }, { testId: target, suiteOrder: 1 }
+    ]);
+    expect(responseB.testRuns.map(({ testId, suiteOrder }) => ({ testId, suiteOrder }))).toEqual([
+      { testId: sourceB, suiteOrder: 0 }, { testId: target, suiteOrder: 1 }
+    ]);
     expect(resultA.testRuns[1].id).not.toBe(resultB.testRuns[1].id);
     expect(new Set(resultA.testRuns.map((run) => run.suiteOrder)).size).toBe(resultA.testRuns.length);
     expect(new Set(resultB.testRuns.map((run) => run.suiteOrder)).size).toBe(resultB.testRuns.length);
