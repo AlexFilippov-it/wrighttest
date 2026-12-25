@@ -1,0 +1,27 @@
+# Security Dashboard — Stage 2
+
+Local implementation 2026-12-24. This stage turns existing passive Security Core results into a project/environment overview and a finding lifecycle. No active executor, AI, MCP tool or extra target traffic is introduced. The previously blocked Stage 0 comprehensive E2E remains NOT TESTED.
+
+## Findings and review
+
+A finding is unique per scoped endpoint and rule. New offline analysis with a valid observed FAIL creates a `DETECTED` finding and an event; repeated analysis of the same run does not add a duplicate finding or inflate its occurrences. A later observed FAIL of a different run updates the finding, its last detection and linked evidence. If it was resolved, the later FAIL reopens it as `DETECTED`; human false-positive and risk-accepted decisions otherwise stay intact until explicitly reviewed. PASS is a successful recheck only when from a different later run, and does not close a finding automatically. NOT_TESTED and N/A never close it. Stale observation reanalysis cannot reopen a newer resolved issue. First and last detection use the actual observation instant; transition decisions have their own UTC timestamps. The last failing result remains linked even when the latest result is PASS or unavailable.
+
+Signed-in active project members can read findings and history; Owners/Editors may perform the existing scoped offline analysis; only a verified human Owner changes finding status. Status updates require an appropriate fixed review reason code, and `RESOLVED` additionally requires an eligible later PASS from a different run. Status changes and failure/recheck events retain result references and actor ID. No free-text evidence or secret values are copied. The finding registry resolves the display title, category, remediation and related OWASP labels from the existing static rule catalog, and uses the existing safe result DTO. Role checks and write transactions enforce project/environment namespace. Historical status review remains available to the Owner after scope expiry; new analysis requires valid current scope. Severity LOW/MEDIUM expresses conservative review priority for observed nonspecific discrepancies, not exploitability. Higher criticality is not manufactured for passive signals. False positives and accepted risks are tracked separately from open detected/confirmed findings.
+
+## Overview and access
+
+Overview counts known endpoints, checked endpoints with at least one current latest PASS/FAIL, unchecked endpoints, and latest result per endpoint–rule pair including PASS/FAIL/NOT_TESTED/N/A separately. The denominator is all known endpoint–rule pairs; it reports evaluated, applicable actually tested, not applicable, and not evaluated (missing result) separately. No application-security percentage is calculated. Recent result history is limited to 30 entries in Overview, existing Results history up to 200 scoped entries; the finding list uses server-side filtering and pagination. Each finding returns recent 50 status/event records and the total retained event count. Trend over 30 UTC days shows detected, manually resolved and reopened events, not a vulnerability risk score.
+
+The additive migration introduces finding/event records and a link from new results to the existing observation and its observation time. No speculative legacy findings are backfilled: offline reanalysis of an existing stored observation can create a finding. Older unlinked results remain in history and do not supersede a newer actual observation in coverage. No existing data is removed, and the working DB was not migrated.
+
+## Security Dashboard — targeted acceptance (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Additive migration | PASS | All 28 migrations applied to fresh disposable PostgreSQL, including SecurityFinding and SecurityFindingEvent; working DB untouched. |
+| Lifecycle, dedup and coverage | PASS | 3/3 tests, no skips: decision validation, in-process Dashboard API/DB lifecycle fixture, existing passive Core route fixture. Synthetic FAIL creates finding, repeated analysis/same run does not inflate count, new failure updates, later PASS does not autoclose, Owner resolves, later fresh failure reopens, stale replay and same-run PASS cannot resolve/reopen; NOT_TESTED/N/A and owner dispositions retained. Coverage arithmetic, pagination/filtering, history links, project/environment/role/token denials checked. No target traffic. |
+| Interface | PASS | Narrow mocked-API Owner and Viewer browser scenarios: four tabs, overview known/checked counts and actual FAIL evidence, finding detail with failed observation, status decision and fixed reason, RESOLVED absent without eligible recheck, reanalysis preselects endpoint/category, Viewer read-only. Mobile 390 px no document overflow. No real backend E2E. |
+| Types and localization | PASS | Backend/frontend tsc, i18n (1603 EN/RU messages), git diff --check. Static rule titles/descriptions/remediation retain existing backend English text; new status/action/evidence/metric/history UI labels localized. |
+| Prior Stage 0 comprehensive E2E | NOT TESTED | Not repeated or reclassified. No complete Stage 0 audit or regression. |
+
+**Decision:** scoped Dashboard implementation complete on local checkout. No active security executor, AI, MCP addition, dependency, production change, commit, push or deploy. Existing local project work remains preserved.

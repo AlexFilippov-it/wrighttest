@@ -1,3 +1,5 @@
+import { safeDiagnosticText } from './output-privacy.js';
+
 export type JsonObject = Record<string, unknown>;
 
 export class WrightTestApiError extends Error {
@@ -37,8 +39,8 @@ export class WrightTestApi {
         redirect: 'error'
       });
     } catch (error) {
-      if (error instanceof WrightTestApiError) throw error;
-      throw new WrightTestApiError(error instanceof Error ? error.message : 'Could not connect to WrightTest');
+      // Transport failures may echo the request, including headers or URL.
+      throw new WrightTestApiError('Could not connect to WrightTest');
     }
 
     if (!response.ok) {
@@ -50,11 +52,56 @@ export class WrightTestApi {
       } catch {
         // Do not include a raw error body in MCP output.
       }
-      throw new WrightTestApiError(`WrightTest API ${response.status}: ${message}`, response.status);
+      const safe = safeDiagnosticText(this.token ? message.split(this.token).join('[REDACTED]') : message);
+      throw new WrightTestApiError(`WrightTest API ${response.status}: ${safe}`, response.status);
     }
 
     if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
+  }
+
+  /**
+   * Restricted Security profile transport. Only the two fixed, read-only
+   * routes of the configured WrightTest backend are eligible. No redirect,
+   * arbitrary URL, body, raw API error or unbounded response.
+   */
+  async securityRead(path: string): Promise<unknown> {
+    if (!/^\/projects\/[A-Za-z0-9_-]{1,128}\/security\/environments\/[A-Za-z0-9_-]{1,128}\/ai\/(?:context|details)(?:\?[^#]*)?$/.test(path) ||
+        this.baseUrl.search || this.baseUrl.hash) throw new WrightTestApiError('Security context request rejected');
+    const url = new URL(path.slice(1), this.baseUrl.href.endsWith('/') ? this.baseUrl : `${this.baseUrl.href}/`);
+    if (url.origin !== this.baseUrl.origin) throw new WrightTestApiError('Security context request rejected');
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        method: 'GET', headers: { Accept: 'application/json', Authorization: `Bearer ${this.token}` },
+        signal: AbortSignal.timeout(30_000), redirect: 'error'
+      });
+    } catch { throw new WrightTestApiError('Could not connect to WrightTest'); }
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new WrightTestApiError('Security context request was rejected', response.status);
+    }
+    const maxBytes = 1024 * 1024;
+    if (Number(response.headers.get('content-length')) > maxBytes || !response.body) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new WrightTestApiError('Security context response unavailable');
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let text = '', size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxBytes) throw new Error('response too large');
+        text += decoder.decode(value, { stream: true });
+      }
+      return JSON.parse(text + decoder.decode()) as unknown;
+    } catch {
+      await reader.cancel().catch(() => undefined);
+      throw new WrightTestApiError('Security context response unavailable');
+    } finally { reader.releaseLock(); }
   }
 
   absoluteUrl(path: string) {

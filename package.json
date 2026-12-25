@@ -1,7 +1,7 @@
 {
   "name": "wrighttest",
-  "version": "0.4.0",
-  "description": "Low-code UI test automation platform powered by Playwright",
+  "version": "0.5.0",
+  "description": "AI-powered, self-hosted test automation platform built on Playwright",
   "private": true,
   "homepage": "https://wrighttest.com",
   "repository": {

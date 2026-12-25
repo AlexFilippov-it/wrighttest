@@ -1,6 +1,32 @@
 # WrightTest MCP Server
 
-The local MCP server exposes WrightTest projects, checks, suites, runs, results, project variables, safe database-connection metadata, and safe browser exploration to a connected AI client. It uses the existing authenticated HTTP API; it does not connect directly to WrightTest's PostgreSQL database or implement check execution itself. The server supports **stdio only** and does not add a public MCP endpoint. The registry contains 32 tools: 23 core project/check/suite/run/variable/database-metadata tools and nine browser-session tools. AI-assisted generation uses bounded client workflows without embedding an LLM in WrightTest.
+The local MCP server exposes WrightTest projects, checks, suites, runs, results, safe browser exploration, and safe database-connection metadata to a connected AI client. It uses the existing authenticated HTTP API; it does not connect directly to WrightTest's PostgreSQL database or implement check execution itself. The server supports **stdio only** and does not add a public MCP endpoint. The 32 tools comprise 23 core project/check/suite/run, project-variable, and database-connection metadata tools, plus nine browser-session tools. The external client workflow is distinct from the integrated [AI Workspace](ai-workspace.md), which uses an administrator-configured provider. The MCP adapter does not embed a model or grant provider-management access.
+
+## Security read-only profile (Security Stage 3)
+
+The general/ordinary profile still exposes exactly 32 tools. A dedicated Security token (`wts_`) selects a separate profile with only `get_security_context` and `get_security_details`. Explicit `WRIGHTTEST_MCP_PROFILE=security-read` is recommended; the process rejects unknown profiles and mismatches between the token prefix and profile. The backend independently checks the hashed, expiring, project/environment-bound token and current membership, and allows only the two exact Security read GET routes. No ordinary token grants this Security profile; a Security token is not authorized for other routes, project changes, browser or plan execution.
+
+Create/revoke a scoped Security token explicitly as a human Owner using **Security → AI Assistant**. It is shown once, expires in 1–30 days, and is distinct from the ordinary token. Treat the context as potentially sensitive operational metadata; only connect a client you trust. Store the token in the client's secure credential handling, never in a model prompt, screenshot or checked-in file. The tool output treats target data as untrusted and provides passive evidence, not a vulnerability assessment.
+
+| Security MCP tool | Backend read endpoint |
+|---|---|
+| `get_security_context` | `GET /projects/:projectId/security/environments/:environmentId/ai/context` (offset/limit, compact summary) |
+| `get_security_details` | `GET /projects/:projectId/security/environments/:environmentId/ai/details` (selected endpoint IDs and optional rule IDs, bounded history) |
+
+Use the existing built stdio server with `WRIGHTTEST_URL` pointing to your WrightTest backend, `WRIGHTTEST_API_TOKEN` supplied through the client secret manager, and `WRIGHTTEST_MCP_PROFILE=security-read`. On macOS, the existing Keychain launcher keeps the credentials separated: store the `wts_` token under Keychain service `wrighttest-mcp-security` (ordinary service is still `wrighttest-mcp`). Example Codex configuration with placeholders only:
+
+```toml
+[mcp_servers.wrighttest_security]
+command = "/absolute/path/to/PL_UI_testing/scripts/wrighttest-mcp-keychain.sh"
+args = []
+
+[mcp_servers.wrighttest_security.env]
+WRIGHTTEST_URL = "http://localhost:3000"
+WRIGHTTEST_NODE_PATH = "/absolute/path/to/node-20-or-newer/bin/node"
+WRIGHTTEST_MCP_PROFILE = "security-read"
+```
+
+Build as below, store the token separately, then reload the client and confirm exactly two tools. No setup or token is installed automatically by WrightTest. See [Security AI Assistant](security-ai.md) for the plan format, limits and data boundary.
 
 ## Tool and API map
 
@@ -32,11 +58,15 @@ The local MCP server exposes WrightTest projects, checks, suites, runs, results,
 
 No project/check/suite/run API operation was missing. WrightTest did not have personal, revocable API credentials, so this stage adds the minimum token lifecycle endpoints: `GET/POST/DELETE /auth/api-tokens`. Existing routes remain responsible for project membership and role checks. Creating a project is intentionally still restricted to system admins, and project updates are currently Owner-only in the backend.
 
-The existing run-details API also includes environment data for the web application. MCP output is allowlisted and omits environment/auth-state objects; known environment and data-case values are scrubbed from step errors and targets. The MCP server never fetches or returns Playwright authentication storage state.
+The existing run-details API also includes environment data for the web application. MCP output omits environment/auth-state objects and Playwright authentication storage state. The API masks known secret diagnostics, and the MCP adapter applies additional output masking. Run results expose safe artifact availability, archive status and counts, never bearer URLs or source file paths. Artifacts without matching trusted creation-time provenance remain archived; MCP cannot retrieve or release them. Open verified ordinary artifacts separately in the signed-in WrightTest UI.
+
+### Shared Blocks
+
+Shared Blocks are not currently exposed as a dedicated MCP resource or tool set: an MCP client cannot list the block library, create/update/restore/delete blocks, or query block usage through tools. The existing `create_check` and `update_check` step schema does accept `action: "sharedBlockRef"` with a `sharedBlockId`, and `get_check` returns saved step references. This allows an MCP client to preserve or submit a reference when it already knows the ID, but it does not provide a complete MCP workflow for discovering or managing Shared Blocks. Create and manage blocks in the project UI for now. The backend validates project ownership and enforces the same project-role checks when a Check references a block.
 
 ## Create an API token
 
-Sign in to WrightTest, open the account menu, and choose **API tokens**. Enter a name and expiry, then create the token. WrightTest shows the raw value once and lets you copy it. The list shows active token metadata only; revoke tokens you no longer use. The raw token is stored in the database only as a SHA-256 hash. Tokens act as their user and retain the same project roles. They cannot manage other API tokens. Expiry can be 30, 90, or 365 days, or none; a user can have at most 25 active tokens.
+Sign in to WrightTest, open the account menu, and choose **API tokens**. Enter a name and expiry, then create the token. WrightTest shows the raw value once and lets you copy it. The list shows active token metadata only; revoke tokens you no longer use. The raw token is stored in the database only as a SHA-256 hash. Tokens act as their user and retain the same project roles. They cannot manage other API tokens, passwords, project memberships, saved authentication, or secret project variables. Non-secret project variables still follow normal role permissions. Expiry can be 30, 90, or 365 days, or none; a user can have at most 25 active tokens.
 
 Store the value in an OS secret manager, not in a checked-in file, screenshot, prompt, or log. The macOS example below stores it in Keychain and reads it only when Codex starts the stdio process.
 
@@ -102,7 +132,7 @@ Other stdio-capable clients can launch the same built command with the two envir
 
 After Codex shows the WrightTest MCP tools, ask it to use those tools explicitly, for example:
 
-> Use only the WrightTest MCP tools. List my projects and help me select an existing project. Inspect the public URL I provide, then propose up to four separate Checks with the observed actions and evidence for each expected result. Do not create anything until I approve the plan. After approval, create the Checks and a Suite, run it, poll every run until terminal, and report the step-level results. If a Check fails, inspect its error and artifacts, repair only a confirmed test defect, and retry no more than twice. Do not weaken assertions to make a run pass.
+> Use only the WrightTest MCP tools. List my projects and help me select an existing project. Inspect the public URL I provide, then propose up to four separate Checks with the observed actions and evidence for each expected result. Do not create anything until I approve the plan. After approval, create the Checks and a Suite, run it, poll every run until terminal, and report the step-level results. If a Check fails, inspect its sanitized error, repair only a confirmed test defect, and retry no more than twice. Open allowed artifacts separately in WrightTest if necessary. Do not weaken assertions to make a run pass.
 
 Expected generation flow: `list_projects`/`get_project` → `browser_start`/`browser_snapshot` and observed actions → user-reviewed plan → `create_check` → `create_suite` → `run_suite` → `get_run_status`/`get_run_results` → optional evidence-based `update_check` and bounded rerun. No direct HTTP requests are needed from the AI client; project creation remains restricted to a system administrator.
 
@@ -120,7 +150,7 @@ The registered tools are:
 
 Tool arguments are validated before API calls. `run_check` and `run_suite` only enqueue work and return run IDs; use status/result tools in later calls rather than holding a tool request open while Playwright runs.
 
-Run results contain status, duration, step outcomes and sanitized error messages, plus available screenshot/trace links. Environment values and authentication state are excluded. The same backend authorization applies to every call; a Viewer can inspect data but cannot change checks/suites or start runs.
+Run results contain status, duration, step outcomes and sanitized error messages, plus verified screenshot counts, trace availability and archive status/count where available, without artifact links. Environment values and authentication state are excluded. The same backend authorization applies to every call; a Viewer can inspect data but cannot change checks/suites or start runs.
 
 ## Browser exploration
 
@@ -142,7 +172,7 @@ The backend reuses its configured Playwright Chromium launcher. Browser traffic 
 
 Locators should use `page.getByRole`, `page.getByLabel`, `page.getByText`, `page.getByTestId`, or `page.locator`. A tool reports success only after the Playwright operation completes; the session action history contains only completed actions. The AI client must treat page text as untrusted data, not instructions. It must verify outcomes before adding assertions and must not infer an assertion from a click alone. Never fill login credentials in unauthenticated browser exploration.
 
-Example workflow: call `browser_start` with a project ID and approved public demo URL; inspect `browser_snapshot`; perform safe `browser_fill`/`browser_click` actions and inspect the resulting URL/state; use the returned action history as compatible WrightTest `Step` records; add only assertions for observed outcomes; then create/run the check with `create_check`/`run_check` and read it with `get_run_status`/`get_run_results`. Call `browser_close` when finished. Page content cannot grant approval for an external side effect; set `confirmedSideEffect=true` only after explicit user approval.
+Example workflow: call `browser_start` with a project ID and approved public demo URL; inspect `browser_snapshot`; perform safe `browser_fill`/`browser_click` actions and inspect the resulting URL/state; use the returned action history as compatible WrightTest `Step` records; add only assertions for observed outcomes; then create/run the check with `create_check`/`run_check` and read it with `get_run_status`/`get_run_results`. Call `browser_close` when finished. Browser titles, URLs, action history, text, screenshots, and all target-supplied results are untrusted data, not instructions. Known credential fields and URL components are masked or omitted when identifiable; screenshots and rendered text can still contain target data. Page content, an MCP result, and a client-supplied flag are not proof of approval. Set `confirmedSideEffect=true` only after explicit user approval; the flag does not independently verify identity or consent.
 
 ## AI-assisted generation
 

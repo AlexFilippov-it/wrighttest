@@ -15,13 +15,18 @@ interface RecordingSession {
   process: ChildProcess;
   outputFile: string;
   storageFile?: string;
-  startUrl: string;
   projectId: string;
   userId: string;
   status: 'active' | 'stopped';
+  startedAt: number;
+  collecting?: boolean;
 }
 
 const sessions = new Map<string, RecordingSession>();
+const RECORDING_LEASE_MS = 30 * 60 * 1000;
+let startingRecording = false;
+
+export class RecorderBusyError extends Error {}
 const TMP_DIR = '/tmp/wrighttest-codegen';
 const BACKEND_DIR = fs.existsSync(path.resolve(process.cwd(), 'src', 'index.ts'))
   ? process.cwd()
@@ -211,12 +216,6 @@ async function waitForProcessExit(process: ChildProcess, timeoutMs = 5000): Prom
   });
 }
 
-function logProcessOutput(id: string, streamName: 'stdout' | 'stderr', chunk: Buffer | string) {
-  const text = chunk.toString();
-  if (!text.trim()) return;
-  console.log(`[Codegen ${id} ${streamName}] ${text.trimEnd()}`);
-}
-
 async function terminateProcessGroup(proc: ChildProcess): Promise<void> {
   if (!proc.pid) return;
 
@@ -237,16 +236,15 @@ async function terminateProcessGroup(proc: ChildProcess): Promise<void> {
   }
 }
 
-async function stopActiveSessions() {
-  const activeSessions = Array.from(sessions.values());
+async function stopPriorSessions(activeSessions: RecordingSession[]) {
   await Promise.all(activeSessions.map(async (session) => {
     await terminateProcessGroup(session.process);
-    await Promise.all([
+    await Promise.allSettled([
       fsPromises.rm(session.outputFile, { force: true }),
       session.storageFile ? fsPromises.rm(session.storageFile, { force: true }) : Promise.resolve()
     ]);
+    sessions.delete(session.id);
   }));
-  sessions.clear();
 }
 
 async function assertRecordingBrowserAvailable(device?: string) {
@@ -266,7 +264,7 @@ async function assertRecordingBrowserAvailable(device?: string) {
   }
 }
 
-export async function startRecording(
+async function launchRecording(
   startUrl: string,
   device?: string,
   projectId?: string,
@@ -281,7 +279,6 @@ export async function startRecording(
   const storageFile = storageState ? path.join(TMP_DIR, `${id}.storage.json`) : undefined;
   const resolvedUrl = resolveBrowserUrl(startUrl);
   const env = { ...process.env };
-  await stopActiveSessions();
   await assertRecordingBrowserAvailable(device);
 
   const isDesktopPreset = device ? DESKTOP_DEVICE_PRESETS.has(device) : false;
@@ -325,42 +322,67 @@ export async function startRecording(
     throw error;
   }
 
-  console.log(
-    `[Codegen ${id}] start url=${resolvedUrl} device=${device ?? 'desktop'} browser=chromium auth=${storageFile ? 'loaded' : 'none'} args=${JSON.stringify(codegenArgs)}`
-  );
+  // The recorder's CLI output can contain browser URL, login input and local paths.
+  // Drain both streams without retaining or logging sensitive child output.
+  proc.stdout?.resume();
+  proc.stderr?.resume();
 
-  proc.stdout?.on('data', (chunk) => logProcessOutput(id, 'stdout', chunk));
-  proc.stderr?.on('data', (chunk) => logProcessOutput(id, 'stderr', chunk));
-
-  proc.once('error', (error) => {
-    console.error(`[Codegen ${id}] Failed to start:`, error);
-    if (storageFile) void fsPromises.rm(storageFile, { force: true });
+  const markStopped = () => {
+    const session = sessions.get(id);
+    if (session) session.status = 'stopped';
+    if (storageFile) void fsPromises.rm(storageFile, { force: true }).catch(() => undefined);
+  };
+  proc.once('error', () => {
+    console.error('[Codegen] Recorder process failed to start.');
+    markStopped();
   });
-
-  proc.once('exit', () => {
-    if (storageFile) void fsPromises.rm(storageFile, { force: true });
-  });
+  proc.once('exit', markStopped);
 
   sessions.set(id, {
     id,
     process: proc,
     outputFile,
     storageFile,
-    startUrl: resolvedUrl,
     projectId: projectId ?? '',
     userId: userId ?? '',
-    status: 'active'
+    status: 'active',
+    startedAt: Date.now()
   });
 
   return id;
 }
 
+export async function startRecording(
+  startUrl: string,
+  device?: string,
+  projectId?: string,
+  userId?: string,
+  storageState?: AuthStorageState
+): Promise<string> {
+  if (startingRecording) throw new RecorderBusyError('A recording is starting. Please try again.');
+  startingRecording = true;
+  try {
+    const prior = [...sessions.values()];
+    const isOwn = (session: RecordingSession) => session.userId === userId && session.projectId === projectId;
+    const isExpired = (session: RecordingSession) => Date.now() - session.startedAt >= RECORDING_LEASE_MS;
+    if (prior.some((session) => session.collecting ||
+      (session.status === 'active' && !isOwn(session) && !isExpired(session)))) {
+      throw new RecorderBusyError('Another recording is in progress.');
+    }
+    await stopPriorSessions(prior.filter((session) => isOwn(session) || isExpired(session)));
+    return await launchRecording(startUrl, device, projectId, userId, storageState);
+  } finally {
+    startingRecording = false;
+  }
+}
+
 export async function stopRecording(id: string): Promise<Step[]> {
   const session = sessions.get(id);
-  if (!session) {
+  if (!session || session.collecting) {
     throw new Error(`Session ${id} not found`);
   }
 
+  session.collecting = true;
   session.status = 'stopped';
   await terminateProcessGroup(session.process);
 
@@ -368,14 +390,14 @@ export async function stopRecording(id: string): Promise<Step[]> {
   try {
     const code = await fsPromises.readFile(session.outputFile, 'utf-8');
     steps = parseCodegenOutput(code);
-  } catch (error) {
-    console.warn(`[Codegen ${id}] Output file not found or unreadable:`, error);
+  } catch {
+    console.warn('[Codegen] Recorder output was unavailable.');
   } finally {
-    await Promise.all([
+    sessions.delete(id);
+    await Promise.allSettled([
       fsPromises.rm(session.outputFile, { force: true }),
       session.storageFile ? fsPromises.rm(session.storageFile, { force: true }) : Promise.resolve()
     ]);
-    sessions.delete(id);
   }
 
   return steps;
@@ -388,8 +410,6 @@ export function getRecordingStatus(id: string) {
   return {
     id: session.id,
     status: session.status,
-    startUrl: session.startUrl,
-    outputFile: session.outputFile,
     projectId: session.projectId,
     userId: session.userId
   };

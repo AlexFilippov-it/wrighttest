@@ -23,8 +23,62 @@ env:
   IMAGE_VERSION: ${{ github.event.release.tag_name || inputs.tag }}
 
 jobs:
+  release-preflight:
+    name: Verify release validation and version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Require main history, matching release version and successful validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || {
+            echo "::error::Publish commit is not part of main."
+            exit 1
+          }
+          if [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            node -e 'const p=require("./package.json"), l=require("./package-lock.json"); if (process.env.IMAGE_VERSION !== "v"+p.version || l.version !== p.version || l.packages[""].version !== p.version) { console.error("Release tag and package versions must match."); process.exit(1); }'
+          elif [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Manual publishing is restricted to main."
+            exit 1
+          else
+            node -e 'const p=require("./package.json"), l=require("./package-lock.json"); if (!["edge",p.version].includes(process.env.IMAGE_VERSION) || l.version !== p.version || l.packages[""].version !== p.version) { console.error("Manual tag must be edge or the exact package version."); process.exit(1); }'
+          fi
+          # Both workflows must have passed every required job for this exact main SHA.
+          for workflow in ci.yml release-validation.yml; do
+            if [ "$workflow" = ci.yml ]; then
+              required_jobs=("typecheck")
+            else
+              required_jobs=("Compose build and isolated E2E" "Isolated Browser host preview (synthetic only)" "Isolated Browser Compose (native amd64)" "Isolated Browser Compose (native arm64)")
+            fi
+            gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/$workflow/runs" -f head_sha="$GITHUB_SHA" -f status=completed --paginate --jq ".workflow_runs[] | select(.head_sha==\"$GITHUB_SHA\" and .conclusion==\"success\" and .head_branch==\"main\" and (.event==\"push\" or .event==\"workflow_dispatch\")) | .id" > /tmp/validated-runs
+            accepted=0
+            while IFS= read -r run_id; do
+              [ -n "$run_id" ] || continue
+              gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs?filter=latest" --paginate --jq '.jobs[] | [.name,.conclusion] | @tsv' > /tmp/validated-jobs
+              [ -s /tmp/validated-jobs ] || continue
+              if awk -F '\t' '$2!="success" {bad=1} END {exit bad?0:1}' /tmp/validated-jobs; then continue; fi
+              accepted=1
+              for name in "${required_jobs[@]}"; do
+                if ! grep -Fxq "$name"$'\t'success /tmp/validated-jobs; then accepted=0; break; fi
+              done
+              [ "$accepted" -eq 0 ] || break
+            done < /tmp/validated-runs
+            if [ "$accepted" -ne 1 ]; then
+              echo "::error::$workflow has not passed all required jobs on main for this exact publish commit."
+              exit 1
+            fi
+          done
+
   publish:
     name: Publish ${{ matrix.name }}
+    needs: release-preflight
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -42,6 +96,18 @@ jobs:
             image: wrighttest-novnc
             context: ./novnc
             dockerfile: ./novnc/Dockerfile
+          - name: isolated-browser
+            image: wrighttest-isolated-browser
+            context: .
+            dockerfile: backend/isolated-browser/Dockerfile.compose
+            target: browser
+            platforms: linux/amd64,linux/arm64
+          - name: isolated-gateway
+            image: wrighttest-isolated-gateway
+            context: .
+            dockerfile: backend/isolated-browser/Dockerfile.compose
+            target: gateway
+            platforms: linux/amd64,linux/arm64
 
     steps:
       - uses: actions/checkout@v7
@@ -66,6 +132,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      - uses: docker/setup-qemu-action@v4
+        if: matrix.platforms != ''
+        with:
+          platforms: arm64
+
       - uses: docker/setup-buildx-action@v3
         with:
           driver: docker-container
@@ -80,7 +151,7 @@ jobs:
             type=raw,value=latest,enable=${{ github.event_name == 'release' || inputs.publish_latest }}
           labels: |
             org.opencontainers.image.title=WrightTest ${{ matrix.name }}
-            org.opencontainers.image.description=Low-code Playwright UI testing platform component.
+            org.opencontainers.image.description=AI-powered, self-hosted Playwright test automation platform component.
             org.opencontainers.image.url=https://wrighttest.com
             org.opencontainers.image.source=https://github.com/AlexFilippov-it/wrighttest
             org.opencontainers.image.documentation=https://github.com/AlexFilippov-it/wrighttest#readme
@@ -90,7 +161,8 @@ jobs:
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.dockerfile }}
-          platforms: linux/amd64
+          target: ${{ matrix.target }}
+          platforms: ${{ matrix.platforms || 'linux/amd64' }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

@@ -3,7 +3,7 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
 import { sendSlack, sendTelegram } from '../services/notifier';
-import { getAuthUser, getProjectAccessStatusCode, maskSecretValue, requireProjectRole } from '../utils/project-access';
+import { getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, maskSecretValue, requireProjectRole } from '../utils/project-access';
 
 const TelegramConfigSchema = z.object({
   botToken: z.string().min(1),
@@ -66,12 +66,19 @@ function buildTestMessage(name: string, type: string): string {
   return `WrightTest notification test\nChannel: ${name}\nType: ${type}\nStatus: OK`;
 }
 
+function maskChannelConfig<T extends { config: Prisma.JsonValue }>(channel: T) {
+  const values = channel.config && typeof channel.config === 'object' && !Array.isArray(channel.config) ? channel.config : {};
+  return { ...channel, config: Object.fromEntries(
+    Object.keys(values).map((key) => [key, maskSecretValue('configured')])
+  ) };
+}
+
 export async function channelRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { projectId: string } }>('/projects/:projectId/channels', async (req, reply) => {
     const { userId } = getAuthUser(req);
     try {
       const access = await requireProjectRole(req.params.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
-      const viewerOnly = access.member.role === 'VIEWER';
+      const viewerOnly = access.member.role === 'VIEWER' || isApiTokenRequest(req);
 
       const channels = await prisma.notificationChannel.findMany({
         where: { projectId: req.params.projectId },
@@ -82,18 +89,14 @@ export async function channelRoutes(fastify: FastifyInstance) {
         return channels;
       }
 
-      return channels.map((channel) => ({
-        ...channel,
-        config: Object.fromEntries(
-          Object.entries(channel.config as Record<string, string>).map(([key, value]) => [key, maskSecretValue(value)])
-        )
-      }));
+      return channels.map(maskChannelConfig);
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
   });
 
   fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/channels', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage notification credentials' });
     const result = ChannelSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: result.error.flatten() });
@@ -114,11 +117,19 @@ export async function channelRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post<{ Params: { id: string } }>('/channels/:id/test', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage notification credentials' });
     const channel = await prisma.notificationChannel.findUnique({
       where: { id: req.params.id }
     });
 
     if (!channel) return reply.status(404).send({ error: 'Channel not found' });
+
+    const { userId } = getAuthUser(req);
+    try {
+      await requireProjectRole(channel.projectId, userId, ['OWNER', 'EDITOR']);
+    } catch (error) {
+      return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
+    }
 
     try {
       const text = buildTestMessage(channel.name, channel.type);
@@ -140,7 +151,7 @@ export async function channelRoutes(fastify: FastifyInstance) {
       });
 
       return { ok: true };
-    } catch (error) {
+    } catch {
       await prisma.notificationChannel.update({
         where: { id: channel.id },
         data: {
@@ -149,13 +160,12 @@ export async function channelRoutes(fastify: FastifyInstance) {
         }
       }).catch(() => undefined);
 
-      return reply.status(500).send({
-        error: error instanceof Error ? error.message : 'Send failed'
-      });
+      return reply.status(500).send({ error: 'Send failed' });
     }
   });
 
   fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/channels/test', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage notification credentials' });
     const result = ChannelDraftTestSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: result.error.flatten() });
@@ -178,10 +188,8 @@ export async function channelRoutes(fastify: FastifyInstance) {
       }
 
       return { ok: true };
-    } catch (error) {
-      return reply.status(500).send({
-        error: error instanceof Error ? error.message : 'Send failed'
-      });
+    } catch {
+      return reply.status(500).send({ error: 'Send failed' });
     }
   });
 
@@ -206,6 +214,9 @@ export async function channelRoutes(fastify: FastifyInstance) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
 
+    if (isApiTokenRequest(req) && result.data.config !== undefined) {
+      return reply.status(403).send({ error: 'API tokens cannot manage notification credentials' });
+    }
     const channel = await prisma.notificationChannel.update({
       where: { id: req.params.id },
       data: {
@@ -218,10 +229,11 @@ export async function channelRoutes(fastify: FastifyInstance) {
       }
     });
 
-    return channel;
+    return isApiTokenRequest(req) ? maskChannelConfig(channel) : channel;
   });
 
   fastify.delete<{ Params: { id: string } }>('/channels/:id', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage notification credentials' });
     try {
       const existing = await prisma.notificationChannel.findUnique({
         where: { id: req.params.id },

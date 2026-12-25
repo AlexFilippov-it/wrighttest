@@ -1,6 +1,6 @@
 # WrightTest MCP — Website Page Copy
 
-Integration-ready content for the public WrightTest website. The website source repository was not present in this checkout or among the accessible WrightTest repositories; this copy is prepared separately and is not a deployed page.
+Integration-ready copy for the public WrightTest MCP page. This draft describes the external client integration; the integrated AI Workspace is documented separately. It is not a deployed page.
 
 ## 1. Hero
 
@@ -20,7 +20,7 @@ Secondary CTA: **View setup guide** → `https://github.com/AlexFilippov-it/wrig
 - Queue Checks or Suites and inspect step-level outcomes and available artifacts.
 - Use personal, revocable API tokens while preserving project roles.
 
-AI-assisted generation is performed by the connected AI client. WrightTest does not host an LLM or promise autonomous coverage.
+In this external MCP workflow the connected client performs model-assisted generation. WrightTest also offers a built-in AI Workspace using a separately configured provider; neither workflow bundles a model or promises autonomous coverage.
 
 ## 3. How it works
 
@@ -29,7 +29,7 @@ AI-assisted generation is performed by the connected AI client. WrightTest does 
 3. Review the proposed scenarios and evidence-backed assertions.
 4. Approve any requested action with possible external effects.
 5. Create Checks and a Suite, then run them through the existing Playwright worker.
-6. Review statuses, failed steps, and available screenshots or traces.
+6. Review statuses, failed steps, and eligible screenshots or traces in the signed-in UI. MCP returns safe artifact status/availability metadata, not artifact download tickets.
 
 ## 4. Example prompts
 
@@ -64,7 +64,7 @@ CTA: **Read the MCP installation guide** → `https://github.com/AlexFilippov-it
 
 ### Does WrightTest include an AI model?
 
-No. The user connects an external MCP-compatible AI client. The backend continues to enforce API authentication, roles, browser isolation, and run execution.
+No model is bundled. For MCP, the user connects an external compatible AI client; for integrated AI Workspace, a system administrator configures an OpenAI-compatible provider. The backend continues to enforce applicable authentication, roles and execution guards.
 
 ### Can it sign into any website?
 

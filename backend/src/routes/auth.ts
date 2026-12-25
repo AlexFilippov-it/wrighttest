@@ -1,9 +1,9 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { createHash, randomBytes } from 'node:crypto';
 import prisma from '../prisma';
-import { canCreateProject, isProtectedAdminEmail } from '../utils/project-access';
+import { canCreateProject, isApiTokenRequest, isProtectedAdminEmail } from '../utils/project-access';
 
 const LoginSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
@@ -24,18 +24,13 @@ const CreateApiTokenSchema = z.object({
   expiresInDays: z.number().int().min(1).max(365).optional()
 });
 
-function isApiTokenRequest(request: FastifyRequest) {
-  const payload = request.user as { authMethod?: string } | undefined;
-  return payload?.authMethod === 'apiToken';
-}
-
 export async function authRoutes(fastify: FastifyInstance) {
   fastify.get('/auth/api-tokens', async (req, reply) => {
     if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage API tokens' });
     const { userId } = req.user as { userId: string };
     return prisma.apiToken.findMany({
-      where: { userId },
-        select: {
+      where: { userId, profile: 'GENERAL' },
+      select: {
           id: true,
           name: true,
           tokenPrefix: true,
@@ -56,7 +51,7 @@ export async function authRoutes(fastify: FastifyInstance) {
     if (!result.success) return reply.status(400).send({ error: result.error.flatten() });
 
     const { userId } = req.user as { userId: string };
-    const count = await prisma.apiToken.count({ where: { userId, revokedAt: null } });
+    const count = await prisma.apiToken.count({ where: { userId, profile: 'GENERAL', revokedAt: null } });
     if (count >= 25) return reply.status(409).send({ error: 'Maximum number of active API tokens reached' });
 
     const token = `wtm_${randomBytes(32).toString('base64url')}`;
@@ -82,7 +77,7 @@ export async function authRoutes(fastify: FastifyInstance) {
     if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage API tokens' });
     const { userId } = req.user as { userId: string };
     const result = await prisma.apiToken.updateMany({
-      where: { id: req.params.id, userId, revokedAt: null },
+      where: { id: req.params.id, userId, profile: 'GENERAL', revokedAt: null },
       data: { revokedAt: new Date() }
     });
     if (result.count === 0) return reply.status(404).send({ error: 'API token not found' });
@@ -139,6 +134,7 @@ export async function authRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/auth/change-password', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot change account credentials' });
     const result = ChangePasswordSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: result.error.flatten() });

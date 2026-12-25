@@ -19,7 +19,10 @@ export interface Step {
     | 'assertDatabaseResult'
     | 'generateData'
     | 'captureValue'
-    | 'httpRequest';
+    | 'httpRequest'
+    | 'sharedBlockRef';
+  sharedBlockId?: string;
+  stepInstanceId?: string;
   http?: {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
     url: string;

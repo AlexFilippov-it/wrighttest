@@ -22,10 +22,13 @@ export type StepAction =
   | 'assertDatabaseResult'
   | 'generateData'
   | 'captureValue'
-  | 'httpRequest';
+  | 'httpRequest'
+  | 'sharedBlockRef';
 
 export interface Step {
   action: StepAction;
+  sharedBlockId?: string;
+  stepInstanceId?: string;
   generator?: 'username' | 'email' | 'password' | 'uuid' | 'string' | 'number' | 'boolean' | 'date' | 'timestamp' | 'pattern';
   generatorOptions?: Record<string, string | number | boolean>;
   saveAs?: string;
@@ -93,6 +96,7 @@ export interface ValidationReport {
   results: StepValidationResult[];
   traceUrl?: string;
   traceViewerUrl?: string;
+  traceUnavailableReason?: string | null;
 }
 
 export interface Project {
@@ -173,6 +177,7 @@ export interface ProjectMember {
 export interface ProjectSummary {
   id: string;
   name: string;
+  description?: string | null;
   createdAt: string;
   updatedAt: string;
   currentUserRole?: ProjectRole | null;
@@ -329,6 +334,7 @@ export interface SuiteRun {
 export interface Environment {
   id: string;
   name: string;
+  baseUrl?: string | null;
   projectId: string;
   variables: Record<string, string>;
   createdAt: string;
@@ -390,16 +396,17 @@ export interface NotificationChannel {
 }
 
 export interface Schedule {
+  workspaceControlled?: boolean;
   id: string;
   name: string;
   cron: string;
   projectId: string;
   suiteId?: string | null;
-  suite?: Suite | null;
+  suite?: Pick<Suite, 'id' | 'name' | 'testIds'> | null;
   testId?: string | null;
-  test?: Test | null;
+  test?: (Pick<Test, 'id' | 'name' | 'device'> & { stepCount: number }) | null;
   environmentId?: string | null;
-  environment?: Environment | null;
+  environment?: Pick<Environment, 'id' | 'name'> | null;
   enabled: boolean;
   lastRunAt?: string | null;
   lastRunStatus?: RunStatus | null;
@@ -466,6 +473,9 @@ export interface TestRun {
   error?: string;
   tracePath?: string;
   traceUnavailableReason?: string | null;
+  screenshotUnavailableReason?: string | null;
+  artifactStatus?: 'available' | 'quarantined' | 'restricted' | 'none';
+  quarantinedArtifactCount?: number;
   dataCaseName?: string | null;
   dataCaseIndex?: number | null;
   dataCaseVariables?: Record<string, unknown> | null;
@@ -480,6 +490,7 @@ export interface TestRun {
   currentStep?: number | null;
   totalSteps?: number | null;
   testId: string;
+  stepsSnapshot?: { steps: Step[]; groups: Array<{ blockId: string; name: string; version: number; startIndex: number; stepCount: number; instanceId?: string; instanceIndex?: number }> } | null;
   environmentId?: string | null;
   stepResults?: Array<{
     index: number;

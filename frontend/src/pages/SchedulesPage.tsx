@@ -128,7 +128,7 @@ function getScheduleTargetSummary(schedule: Schedule) {
 
   if (schedule.test) {
     const device = schedule.test.device?.trim() ? schedule.test.device : 'Desktop';
-    const stepsCount = schedule.test.steps?.length ?? 0;
+    const stepsCount = schedule.test.stepCount ?? 0;
     return {
       title: `${schedule.test.name} · ${device} · ${stepsCount} steps`,
       subtitle: schedule.environment?.name ?? 'No environment selected'

@@ -4,6 +4,8 @@ import prisma from '../prisma';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { DATA_DRIVEN_CASE_REQUIRED_ERROR, hasTestDataCases } from '../utils/test-data';
 import { createSuiteRun } from './suite-runner';
+import { runScheduledShop } from './ai-workspace-shop';
+import { isControlledGenericSchedule } from './ai-workspace-schedule-policy';
 
 class SchedulerService {
   private tasks = new Map<string, ReturnType<typeof cron.schedule>>();
@@ -14,10 +16,16 @@ class SchedulerService {
     if (!schedule.enabled) return;
     if (!cron.validate(schedule.cron)) return;
 
-    const task = cron.schedule(schedule.cron, async () => {
+    const task = cron.schedule(schedule.cron, async context => {
       console.log(`[Scheduler] Running schedule "${schedule.name}"`);
 
       try {
+        if(isControlledGenericSchedule(schedule)){
+          if(context.execution?.reason!=='scheduled')return;
+          const result=await (await import('./ai-workspace-generic-schedule')).runScheduledGeneric(schedule,context.date);
+          if(result==='STOP')this.unregister(schedule.id);return;
+        }
+        if(schedule.workspaceTaskRef){await runScheduledShop(schedule);return;}
         let queued = 0;
         if (schedule.suiteId) {
           const suite = await prisma.suite.findUnique({
@@ -70,7 +78,7 @@ class SchedulerService {
       } catch (error) {
         console.error(`[Scheduler] Error in schedule "${schedule.name}":`, error);
       }
-    });
+    },schedule.timezone?{timezone:schedule.timezone}:undefined);
 
     this.tasks.set(schedule.id, task);
     console.log(`[Scheduler] Registered "${schedule.name}" → ${schedule.cron}`);

@@ -2,34 +2,31 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
 
-export async function resolveArtifactPath(root: string, filename: string) {
-  if (!filename || filename !== path.basename(filename) || filename === '.' || filename === '..') {
+export async function resolveArtifactBasename(root: string, filename: string) {
+  if (!filename || filename !== path.basename(filename) || filename.includes('\\') || filename === '.' || filename === '..') {
     throw new Error('Invalid artifact path');
   }
+  return path.join(await fs.realpath(root), filename);
+}
 
-  const [realRoot, realFile] = await Promise.all([
-    fs.realpath(root),
-    fs.realpath(path.join(root, filename))
-  ]);
-  const relative = path.relative(realRoot, realFile);
-  if (!relative || relative.startsWith(`..${path.sep}`) || relative === '..' || path.isAbsolute(relative)) {
-    throw new Error('Artifact path is outside the configured directory');
-  }
-
-  const stat = await fs.stat(realFile);
-  if (!stat.isFile()) throw new Error('Artifact is not a file');
-  return { path: realFile, size: stat.size };
+export async function resolveArtifactPath(root: string, filename: string) {
+  const resolved = await resolveArtifactBasename(root, filename);
+  const artifact = await openArtifact(root, filename);
+  await artifact.handle.close();
+  return { path: resolved, size: artifact.size };
 }
 
 export async function openArtifact(root: string, filename: string) {
-  const resolved = await resolveArtifactPath(root, filename);
-  const handle = await fs.open(resolved.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  const stat = await handle.stat();
-  if (!stat.isFile()) {
+  const resolved = await resolveArtifactBasename(root, filename);
+  const handle = await fs.open(resolved, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await handle.stat({ bigint: true });
+    if (!stat.isFile() || stat.size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Invalid artifact file');
+    return { handle, size: Number(stat.size), stat };
+  } catch (error) {
     await handle.close();
-    throw new Error('Artifact is not a file');
+    throw error;
   }
-  return { handle, size: stat.size };
 }
 
 export function parseByteRange(header: string | undefined, size: number) {

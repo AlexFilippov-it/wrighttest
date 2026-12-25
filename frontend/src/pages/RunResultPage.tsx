@@ -33,6 +33,7 @@ import { BACKEND_URL } from '../utils/runtimeConfig';
 import { useAppShell } from '../shell/ShellContext';
 import { isSecretVariableName } from '../utils/secret-variable';
 import { safeHttpUrl } from '../utils/safe-display';
+import { artifactAvailability } from '../utils/artifact-availability';
 
 const { Content } = Layout;
 const { Title, Text, Paragraph } = Typography;
@@ -51,6 +52,7 @@ type StepResultRow = {
   generated?: NonNullable<NonNullable<TestRun['stepResults']>[number]['generated']>;
   captured?: NonNullable<NonNullable<TestRun['stepResults']>[number]['captured']>;
   stepDefinition?: Step;
+  sharedBlockGroup?: { name: string; version: number; instanceIndex?: number };
 };
 
 function sqlResultCountLabel(database: NonNullable<StepResultRow['database']>, sql: string | undefined, t: (key: string, options?: { count: number }) => string) {
@@ -122,6 +124,8 @@ function extractCompactStepTarget(step: { selector?: string; value?: string; exp
 }
 
 function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[] {
+  const executedSteps = run.stepsSnapshot?.steps ?? run.test?.steps ?? [];
+  const blockGroup = (index: number) => run.stepsSnapshot?.groups.find((group) => index >= group.startIndex && index < group.startIndex + group.stepCount);
   if (run.stepResults?.length) {
     return run.stepResults.map((stepResult, index) => ({
       key: index + 1,
@@ -136,11 +140,12 @@ function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[
       http: stepResult.http,
       generated: stepResult.generated,
       captured: stepResult.captured,
-      stepDefinition: run.test?.steps?.[stepResult.index]
+      stepDefinition: executedSteps[stepResult.index],
+      sharedBlockGroup: blockGroup(stepResult.index)
     }));
   }
 
-  const fallbackSteps = run.test?.steps ?? [];
+  const fallbackSteps = executedSteps;
   const failedIndex = (run.currentStep ?? 0) > 0 ? run.currentStep ?? 0 : null;
   return fallbackSteps.map((step, index) => ({
     key: index + 1,
@@ -156,7 +161,8 @@ function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[
     durationMs: null,
     screenshot: run.screenshots[index],
     error: undefined,
-    stepDefinition: fallbackSteps[index]
+    stepDefinition: fallbackSteps[index],
+    sharedBlockGroup: blockGroup(index)
   }));
 }
 
@@ -242,7 +248,7 @@ export default function RunResultPage() {
   const currentStep = run?.currentStep ?? (run?.screenshots.length ?? 0);
   const progressPercent = totalSteps > 0 ? Math.min(100, Math.round((currentStep / totalSteps) * 100)) : 0;
   const trace = run?.trace;
-  const traceAvailable = Boolean(trace?.available);
+  const { hasQuarantinedArtifacts, screenshotsQuarantined, traceQuarantined, traceAvailable } = artifactAvailability(run);
   const traceDownloadUrl = traceAvailable
     ? resolveBackendUrl(trace?.downloadUrl ?? (run?.tracePath ? `/api/traces/${run.tracePath}` : undefined))
     : undefined;
@@ -310,7 +316,7 @@ export default function RunResultPage() {
 
   const failedTestStep = useMemo(() => {
     if (!run?.test?.steps || !failedStepIndex) return null;
-    return run.test.steps[failedStepIndex - 1] ?? null;
+    return (run.stepsSnapshot?.steps ?? run.test.steps)[failedStepIndex - 1] ?? null;
   }, [run, failedStepIndex]);
 
   const failureSummary = useMemo(() => parseFailureSummary(run?.error), [run?.error]);
@@ -362,7 +368,7 @@ export default function RunResultPage() {
     <Card
       size="small"
       style={{ borderRadius: 16, height: '100%' }}
-      bodyStyle={{ display: 'flex', flexDirection: 'column', gap: 10, minHeight: 132 }}
+      styles={{ body: { display: 'flex', flexDirection: 'column', gap: 10, minHeight: 132 } }}
       title={t('runResult.trace')}
     >
       {traceAvailable ? (
@@ -383,9 +389,9 @@ export default function RunResultPage() {
         </>
       ) : (
         <>
-          <Tag color="default">{t('runResult.unavailable')}</Tag>
+          <Tag color="default">{t(traceQuarantined ? 'runResult.artifactArchived' : 'runResult.unavailable')}</Tag>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            {trace?.reason ?? run?.traceUnavailableReason ?? t('runResult.traceUnavailable')}
+            {traceQuarantined ? t('runResult.artifactArchivedDescription') : (trace?.reason ?? run?.traceUnavailableReason ?? t('runResult.traceUnavailable'))}
           </Text>
         </>
       )}
@@ -435,10 +441,16 @@ export default function RunResultPage() {
             </Card>
           </Col>
 
+          {hasQuarantinedArtifacts && (
+            <Col span={24}>
+              <Alert type="warning" showIcon message={t('runResult.artifactsArchived')} description={t('runResult.artifactArchivedDescription')} />
+            </Col>
+          )}
+
           <Col span={24}>
             <Row gutter={[16, 16]}>
               <Col xs={24} sm={12} md={8} lg={4}>
-                <Card size="small" style={{ borderRadius: 16 }} bodyStyle={{ minHeight: 116 }}>
+                <Card size="small" style={{ borderRadius: 16 }} styles={{ body: { minHeight: 116 } }}>
                   <Text type="secondary">{t('common.status')}</Text>
                   <div style={{ marginTop: 10 }}>
                     {run ? <RunStatusBadge status={run.status} /> : <Skeleton.Input active size="small" />}
@@ -446,7 +458,7 @@ export default function RunResultPage() {
                 </Card>
               </Col>
               <Col xs={24} sm={12} md={8} lg={4}>
-                <Card size="small" style={{ borderRadius: 16 }} bodyStyle={{ minHeight: 116 }}>
+                <Card size="small" style={{ borderRadius: 16 }} styles={{ body: { minHeight: 116 } }}>
                   <Text type="secondary">{t('runResult.progress')}</Text>
                   <div style={{ marginTop: 10 }}>
                     <Text strong>{totalSteps > 0 ? t('runResult.stepProgress', { current: currentStep, total: totalSteps }) : '—'}</Text>
@@ -455,7 +467,7 @@ export default function RunResultPage() {
                 </Card>
               </Col>
               <Col xs={24} sm={12} md={8} lg={4}>
-                <Card size="small" style={{ borderRadius: 16 }} bodyStyle={{ minHeight: 116 }}>
+                <Card size="small" style={{ borderRadius: 16 }} styles={{ body: { minHeight: 116 } }}>
                   <Text type="secondary">{t('common.duration')}</Text>
                   <div style={{ marginTop: 10 }}>
                     <Title level={4} style={{ margin: 0 }}>
@@ -465,7 +477,7 @@ export default function RunResultPage() {
                 </Card>
               </Col>
               <Col xs={24} sm={12} md={8} lg={4}>
-                <Card size="small" style={{ borderRadius: 16 }} bodyStyle={{ minHeight: 116 }}>
+                <Card size="small" style={{ borderRadius: 16 }} styles={{ body: { minHeight: 116 } }}>
                   <Text type="secondary">{t('common.started')}</Text>
                   <div style={{ marginTop: 10 }}>
                     <Text>{formatTimestamp(run?.startedAt, i18n.resolvedLanguage ?? 'en')}</Text>
@@ -473,7 +485,7 @@ export default function RunResultPage() {
                 </Card>
               </Col>
               <Col xs={24} sm={12} md={8} lg={4}>
-                <Card size="small" style={{ borderRadius: 16 }} bodyStyle={{ minHeight: 116 }}>
+                <Card size="small" style={{ borderRadius: 16 }} styles={{ body: { minHeight: 116 } }}>
                   <Text type="secondary">{t('runResult.finished')}</Text>
                   <div style={{ marginTop: 10 }}>
                     <Text>{formatTimestamp(run?.finishedAt, i18n.resolvedLanguage ?? 'en')}</Text>
@@ -626,7 +638,7 @@ export default function RunResultPage() {
                 <div className="wt-run-step-mobile-cards">
                   {(run.stepResults ?? stepRows.map((row) => ({
                     index: row.step - 1,
-                    action: (run.test?.steps?.[row.step - 1]?.action ?? 'goto') as StepAction,
+                    action: ((run.stepsSnapshot?.steps ?? run.test?.steps)?.[row.step - 1]?.action ?? 'goto') as StepAction,
                     target: row.target,
                     status: row.status as 'passed' | 'failed' | 'pending',
                     durationMs: row.durationMs ?? 0,
@@ -639,14 +651,16 @@ export default function RunResultPage() {
                   }))).map((result) => {
                     const row = stepRows.find((item) => item.step === result.index + 1);
                     const stepNumber = result.index + 1;
-                    const stepDefinition = run.test?.steps?.[result.index];
+                    const stepDefinition = (run.stepsSnapshot?.steps ?? run.test?.steps)?.[result.index];
                     const statusLabel = result.status === 'passed' ? t('common.passed') : result.status === 'failed' ? t('common.failed') : t('status.pending');
                     return <RunStepResultCard
                       key={stepNumber}
                       result={result}
                       stepNumber={stepNumber}
                       stepDefinition={stepDefinition}
-                      actionLabel={row?.action ?? humanizeAction(result.action, t)}
+                      actionLabel={row?.sharedBlockGroup
+                        ? `${row.action} · ${t('sharedBlocks.runGroup', row.sharedBlockGroup)}${row.sharedBlockGroup.instanceIndex ? ` · ${t('sharedBlocks.runInstance', { index: row.sharedBlockGroup.instanceIndex })}` : ''}`
+                        : row?.action ?? humanizeAction(result.action, t)}
                       target={row?.target ?? result.target ?? '—'}
                       statusLabel={statusLabel}
                       screenshotUrl={result.screenshot ? resolveBackendUrl(result.screenshot.startsWith('/api/artifacts?ticket=') ? result.screenshot : `/screenshots/${result.screenshot}`) : undefined}
@@ -719,7 +733,7 @@ export default function RunResultPage() {
                         {record.database && <div>
                           <Space wrap>
                             <Text>{t('connections.rowsReturned', { count: record.database.rowCount })}{record.database.rowLimitReached ? '+' : ''}</Text>
-                            <Text>{t('connections.rowsAffected', { count: record.database.affectedRows })}</Text>
+                            {record.database.affectedRows !== undefined && <Text>{t('connections.rowsAffected', { count: record.database.affectedRows })}</Text>}
                             {record.database.assertion && <Tag color={record.database.assertion.passed ? 'success' : 'error'}>{t(record.database.assertion.passed ? 'connections.assertionPassed' : 'connections.assertionFailed')}</Tag>}
                           </Space>
                           {record.database.rows && record.database.rows.length > 0 ? <Table
@@ -749,7 +763,7 @@ export default function RunResultPage() {
                         {record.error && <Alert type="error" showIcon message={record.error} />}
                       </div>;
                     },
-                    rowExpandable: (record) => Boolean(record && (record.captured || record.stepDefinition?.action === 'executeSql' || record.database || record.stepDefinition?.sql || record.http || record.stepDefinition?.action === 'httpRequest'))
+                    rowExpandable: (record) => Boolean(record && (record.generated || record.captured || record.stepDefinition?.action === 'executeSql' || record.database || record.stepDefinition?.sql || record.http || record.stepDefinition?.action === 'httpRequest'))
                   }}
                   columns={[
                     {
@@ -760,7 +774,11 @@ export default function RunResultPage() {
                     {
                       title: t('runResult.action'),
                       dataIndex: 'action',
-                      width: 180
+                      width: 210,
+                      render: (value: string, record?: StepResultRow) => <Space direction="vertical" size={0}>
+                        <Text>{value}</Text>
+                        {record?.sharedBlockGroup ? <Tag>{t('sharedBlocks.runGroup', { name: record.sharedBlockGroup.name, version: record.sharedBlockGroup.version })}{record.sharedBlockGroup.instanceIndex ? ` · ${t('sharedBlocks.runInstance', { index: record.sharedBlockGroup.instanceIndex })}` : ''}</Tag> : null}
+                      </Space>
                     },
                     {
                       title: t('runResult.target'),
@@ -841,12 +859,15 @@ export default function RunResultPage() {
             </Card>
           </Col>
 
-          {(run?.screenshots?.length ?? 0) > 0 && (
+          {((run?.screenshots?.length ?? 0) > 0 || screenshotsQuarantined) && (
             <Col span={24}>
               <Card
                 title={t('runResult.screenshots')}
                 style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}
               >
+                {screenshotsQuarantined && (
+                  <Alert type="warning" showIcon message={t('runResult.artifactArchived')} description={t('runResult.artifactArchivedDescription')} style={{ marginBottom: 16 }} />
+                )}
                 <Space wrap>
                   {run?.screenshots.map((name, index) => (
                     <Card

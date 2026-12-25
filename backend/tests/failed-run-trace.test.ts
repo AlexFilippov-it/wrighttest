@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -149,8 +150,11 @@ test('failed runs keep trace metadata and downloadable trace.zip', async () => {
 
     const otherProject = await prisma.project.create({ data: { name: `Other project ${Date.now()}` } });
     try {
+      await prisma.projectMember.create({ data: {
+        projectId: otherProject.id, userId: user.id, email: user.email, role: 'OWNER', status: 'ACTIVE'
+      } });
       const foreignTicket = app.jwt.sign({
-        typ: 'wrighttest-artifact', userId: user.id, projectId: otherProject.id,
+        typ: 'wrighttest-artifact', version: 3, artifactId: randomUUID(), userId: user.id, projectId: otherProject.id,
         kind: 'trace', runId: run.id
       }, { expiresIn: '5m' });
       const foreignResponse = await app.inject({ method: 'GET', url: `/api/artifacts?ticket=${encodeURIComponent(foreignTicket)}` });

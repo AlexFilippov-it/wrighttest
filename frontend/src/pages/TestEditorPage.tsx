@@ -4,7 +4,7 @@ import type { MenuProps } from 'antd';
 import { DownOutlined, DownloadOutlined, PlayCircleOutlined, StopOutlined, VideoCameraOutlined, WarningOutlined } from '@ant-design/icons';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { api, createTest, getDatabaseConnections, getDevices, getEnvironments, getProject, getProjectVariables, getTest, startRecording, stopRecording, updateTest, validateTestSteps, runTestWithEnvironment, runAllEnabledTestCases, type ProjectVariable } from '../api/client';
+import { api, createTest, getDatabaseConnections, getDevices, getEnvironments, getProject, getProjectVariables, getSharedBlocks, getTest, startRecording, stopRecording, updateTest, validateTestSteps, runTestWithEnvironment, runAllEnabledTestCases, type ProjectVariable, type SharedBlock } from '../api/client';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import StepEditor from '../components/StepEditor';
@@ -244,6 +244,10 @@ export default function TestEditorPage() {
   const [environmentVariableNames, setEnvironmentVariableNames] = useState<string[]>([]);
   const [projectVariables, setProjectVariables] = useState<ProjectVariable[]>([]);
   const [databaseConnections, setDatabaseConnections] = useState<DatabaseConnection[]>([]);
+  const [sharedBlocks, setSharedBlocks] = useState<SharedBlock[]>([]);
+  const [sharedBlocksLoading, setSharedBlocksLoading] = useState(false);
+  const [sharedBlocksError, setSharedBlocksError] = useState(false);
+  const [sharedBlocksLoadAttempt, setSharedBlocksLoadAttempt] = useState(0);
   const [selectedRecordingEnvironmentId, setSelectedRecordingEnvironmentId] = useState<string | undefined>(undefined);
   const [useProjectAuthentication, setUseProjectAuthentication] = useState(true);
   const [recordingUrlHasTemplate, setRecordingUrlHasTemplate] = useState(false);
@@ -317,7 +321,9 @@ export default function TestEditorPage() {
 
     void getTest(testId).then((test) => {
       form.setFieldsValue({ name: test.name, url: test.url, device: test.device ?? undefined });
-      stepsRef.current = test.steps.length > 0 ? test.steps : [{ action: 'goto', value: '' }];
+      stepsRef.current = test.steps.length > 0 ? test.steps.map((step) => step.action === 'sharedBlockRef'
+        ? { ...step, stepInstanceId: step.stepInstanceId || globalThis.crypto?.randomUUID?.() || `shared-${Date.now()}-${Math.random().toString(36).slice(2)}` }
+        : step) : [{ action: 'goto', value: '' }];
       const existingTestData = normalizeTestData(test);
       setUseTestData(existingTestData.length > 0);
       setEditableTestData(toEditableTestData(existingTestData));
@@ -448,6 +454,18 @@ export default function TestEditorPage() {
     setFirstInvalidStepIndex(null);
   };
 
+  useEffect(() => {
+    if (!currentProjectId) return;
+    let active = true;
+    setSharedBlocksLoading(true);
+    setSharedBlocksError(false);
+    void getSharedBlocks(currentProjectId)
+      .then((blocks) => { if (active) setSharedBlocks(blocks); })
+      .catch(() => { if (active) setSharedBlocksError(true); })
+      .finally(() => { if (active) setSharedBlocksLoading(false); });
+    return () => { active = false; };
+  }, [currentProjectId, sharedBlocksLoadAttempt]);
+
   const persistTest = async (
     values: { name: string; url: string; device?: string | null },
     stepsToSave: Step[],
@@ -467,10 +485,14 @@ export default function TestEditorPage() {
       };
 
       if (isEdit) {
-        return await updateTest(testId!, payload);
+        const saved = await updateTest(testId!, payload);
+        if (currentProjectId) void getSharedBlocks(currentProjectId).then(setSharedBlocks).catch(() => undefined);
+        return saved;
       }
 
-      return await createTest(projectId!, payload);
+      const saved = await createTest(projectId!, payload);
+      if (currentProjectId) void getSharedBlocks(currentProjectId).then(setSharedBlocks).catch(() => undefined);
+      return saved;
     } finally {
       if (manageLoading) {
         setSaving(false);
@@ -526,8 +548,14 @@ export default function TestEditorPage() {
         useProjectAuthentication
       );
       setValidationResults(report.results);
-      setValidationTraceViewerUrl(report.traceViewerUrl ? `${BACKEND_URL}${report.traceViewerUrl}` : undefined);
-      if (report.traceViewerUrl) {
+      const validationTraceArchived = report.traceUnavailableReason === 'ARTIFACT_QUARANTINED';
+      setValidationTraceViewerUrl(!validationTraceArchived && report.traceViewerUrl ? `${BACKEND_URL}${report.traceViewerUrl}` : undefined);
+      if (validationTraceArchived) {
+        notification.warning({
+          message: t('runResult.artifactArchived'),
+          description: t('runResult.artifactArchivedDescription')
+        });
+      } else if (report.traceViewerUrl) {
         const traceUrl = `${BACKEND_URL}${report.traceViewerUrl}`;
         notification.info({
           message: t('editor.validationTraceReady'),
@@ -1423,6 +1451,12 @@ export default function TestEditorPage() {
                     databaseConnections={databaseConnections}
                     projectId={currentProjectId}
                     defaultDatabaseConnectionId={!isEdit ? searchParams.get('databaseConnectionId') ?? undefined : undefined}
+                    sharedBlocks={sharedBlocks}
+                    sharedBlocksLoading={sharedBlocksLoading}
+                    sharedBlocksError={sharedBlocksError}
+                    allowSharedBlocks
+                    onRetrySharedBlocks={() => setSharedBlocksLoadAttempt((attempt) => attempt + 1)}
+                    onDetachSharedBlock={(index, block) => handleStepsChange([...steps.slice(0, index), ...block.steps, ...steps.slice(index + 1)])}
                   />
                 ) : (
                   <Card style={{ borderRadius: 16, background: '#fafafa' }}>

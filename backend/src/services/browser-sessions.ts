@@ -36,6 +36,7 @@ export type BrowserSessionView = {
   url: string;
   title: string;
   actions: Step[];
+  untrustedPageContent: true;
 };
 
 export class BrowserSessionError extends Error {
@@ -108,7 +109,7 @@ export class BrowserSessionManager {
 
     try {
       await page.goto(normalizedUrl, { waitUntil: 'domcontentloaded' });
-      session.actions.push({ action: 'goto', value: page.url() });
+      session.actions.push({ action: 'goto', value: safeObservedUrl(page.url()) });
       return {
         ...await this.view(session),
         blockedRequests: [...session.blockedRequests],
@@ -136,7 +137,7 @@ export class BrowserSessionManager {
     await this.serial(session, async () => {
       assertActionCapacity(session);
       await session.page.goto(normalizedUrl, { waitUntil: 'domcontentloaded' });
-      session.actions.push({ action: 'goto', value: session.page.url() });
+      session.actions.push({ action: 'goto', value: safeObservedUrl(session.page.url()) });
     });
     return this.view(session);
   }
@@ -262,9 +263,10 @@ export class BrowserSessionManager {
   private async view(session: BrowserSession): Promise<BrowserSessionView> {
     return {
       id: session.id,
-      url: session.page.url(),
+      url: safeObservedUrl(session.page.url()),
       title: await session.page.title().catch(() => ''),
-      actions: session.actions.map((step) => ({ ...step }))
+      actions: session.actions.map((step) => ({ ...step })),
+      untrustedPageContent: true
     };
   }
 
@@ -326,6 +328,24 @@ export class BrowserSessionManager {
   }
 }
 
+function safeObservedUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol)) return '[non-HTTP URL]';
+    url.username = '';
+    url.password = '';
+    for (const key of [...url.searchParams.keys()]) {
+      if (SENSITIVE_INPUT.test(key) || /^(?:code|state|ticket|session)$/i.test(key)) url.searchParams.delete(key);
+    }
+    // OAuth redirects can carry credentials in fragments. Preserve ordinary
+    // anchors but omit fragments with key/value data.
+    if (url.hash.includes('=') || /%3d/i.test(url.hash)) url.hash = '';
+    return url.href;
+  } catch {
+    return '[invalid URL]';
+  }
+}
+
 export function validateBrowserUrl(value: string) {
   let url: URL;
   try { url = new URL(value); } catch { throw new BrowserSessionError('Enter a valid absolute URL'); }
@@ -379,6 +399,5 @@ async function isSensitiveField(locator: ReturnType<typeof resolveLocator>) {
 
 function toSessionError(error: unknown): BrowserSessionError {
   if (error instanceof BrowserSessionError) return error;
-  const message = error instanceof Error ? error.message : 'Browser operation failed';
-  return new BrowserSessionError(message.slice(0, 1000), 422);
+  return new BrowserSessionError('Browser operation failed without exposing the page or provider diagnostics.', 422);
 }

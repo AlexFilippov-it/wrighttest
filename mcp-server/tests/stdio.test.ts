@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { token as securityFixtureToken, context as securityFixtureContext, identity as securityFixtureIdentity } from './security-fixture.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 function firstText(response: unknown) {
@@ -55,6 +56,7 @@ test('stdio client lists projects, creates a check, queues it, and reads its res
     WRIGHTTEST_URL: `http://127.0.0.1:${address.port}`,
     WRIGHTTEST_API_TOKEN: 'wtm_stdio-test-token'
   }).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+  delete env.WRIGHTTEST_MCP_PROFILE;
   const transport = new StdioClientTransport({ command: process.execPath, args: [tsxCli, serverEntry], env, stderr: 'pipe', cwd: repositoryRoot });
   const client = new Client({ name: 'wrighttest-stdio-smoke', version: '1.0.0' });
 
@@ -81,5 +83,46 @@ test('stdio client lists projects, creates a check, queues it, and reads its res
   } finally {
     await client.close();
     await new Promise<void>((resolve, reject) => fakeBackend.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('stdio Security profile exposes only its two tools and reads one synthetic context', async () => {
+  let calls = 0;
+  const fakeBackend = createServer((request, response) => {
+    calls++;
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    assert.equal(request.method, 'GET');
+    assert.equal(request.headers.authorization, `Bearer ${securityFixtureToken}`);
+    assert.equal(url.pathname, '/projects/project-fixture/security/environments/environment-fixture/ai/context');
+    assert.equal(url.searchParams.get('limit'), '25');
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify(securityFixtureContext));
+  });
+  await new Promise<void>((resolve) => fakeBackend.listen(0, '127.0.0.1', resolve));
+  const address = fakeBackend.address();
+  assert.ok(address && typeof address === 'object');
+  const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+  const tsxCli = path.join(repositoryRoot, 'node_modules/tsx/dist/cli.mjs');
+  const serverEntry = path.join(repositoryRoot, 'mcp-server/src/index.ts');
+  const transport = new StdioClientTransport({
+    command: process.execPath, args: [tsxCli, serverEntry], stderr: 'pipe', cwd: repositoryRoot,
+    env: {
+      WRIGHTTEST_URL: `http://127.0.0.1:${address.port}`,
+      WRIGHTTEST_API_TOKEN: securityFixtureToken, WRIGHTTEST_MCP_PROFILE: 'security-read'
+    }
+  });
+  const client = new Client({ name: 'wrighttest-security-fixture', version: '1.0.0' });
+  try {
+    await client.connect(transport);
+    assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['get_security_context', 'get_security_details']);
+    const result = await client.callTool({ name: 'get_security_context', arguments: securityFixtureIdentity });
+    assert.equal(result.isError, undefined);
+    assert.match(firstText(result), /HEADER_ABSENT/);
+    assert.match(firstText(result), /untrustedData/);
+    assert.doesNotMatch(firstText(result), /synthetic-description|synthetic-remediation|wts_/);
+    assert.equal(calls, 1);
+  } finally {
+    await client.close();
+    await new Promise<void>((resolve, reject) => fakeBackend.close(error => error ? reject(error) : resolve()));
   }
 });

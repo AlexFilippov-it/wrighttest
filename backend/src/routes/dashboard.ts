@@ -1,7 +1,8 @@
 import { FastifyInstance } from 'fastify';
 import { Prisma, type RunStatus } from '@prisma/client';
 import prisma from '../prisma';
-import { getAccessibleProjectIds, getAuthUser } from '../utils/project-access';
+import { getAccessibleProjectIds, getAuthUser, isApiTokenRequest } from '../utils/project-access';
+import { sanitizeRunDiagnostic } from '../utils/run-output-privacy';
 
 type DashboardRun = {
   id: string;
@@ -21,8 +22,10 @@ type DashboardRun = {
   schedule: {
     id: string;
     name: string;
+    projectId: string;
   } | null;
   environmentId: string | null;
+  environment: { projectId: string } | null;
 };
 
 type RunHistoryTriggerFilter = 'all' | 'manual' | 'schedule';
@@ -34,8 +37,19 @@ function getDayKey(date: Date) {
 
 function summarizeError(error?: string | null) {
   if (!error) return null;
-  const firstLine = error.replace(/\r/g, '').split('\n').map((line) => line.trim()).find(Boolean);
-  return firstLine ?? error.trim();
+  const firstLine = (sanitizeRunDiagnostic(error) as string).replace(/\r/g, '').split('\n').map((line) => line.trim()).find(Boolean);
+  return firstLine ?? null;
+}
+
+function scopeRunMetadata(run: DashboardRun, omitDiagnostic = false): DashboardRun {
+  const projectId = run.test.project.id;
+  const hasForeignEnvironment = Boolean(run.environmentId && run.environment?.projectId !== projectId);
+  return {
+    ...run,
+    error: hasForeignEnvironment || omitDiagnostic ? null : run.error,
+    environmentId: hasForeignEnvironment ? null : run.environmentId,
+    schedule: run.schedule?.projectId === projectId ? run.schedule : null
+  };
 }
 
 function getTriggerLabel(run: DashboardRun) {
@@ -43,16 +57,17 @@ function getTriggerLabel(run: DashboardRun) {
 }
 
 async function loadRuns(params: {
-  projectIds?: string[];
+  projectIds: string[];
   days: number;
   limit: number;
 }) {
+  if (params.projectIds.length === 0) return [];
   const since = new Date(Date.now() - params.days * 24 * 60 * 60 * 1000);
 
   const runs = await prisma.testRun.findMany({
     where: {
       startedAt: { gte: since },
-      ...(params.projectIds && params.projectIds.length > 0 ? { test: { projectId: { in: params.projectIds } } } : {})
+      test: { projectId: { in: params.projectIds } }
     },
     select: {
       id: true,
@@ -62,12 +77,8 @@ async function loadRuns(params: {
       durationMs: true,
       error: true,
       environmentId: true,
-      schedule: {
-        select: {
-          id: true,
-          name: true
-        }
-      },
+      environment: { select: { projectId: true } },
+      schedule: { select: { id: true, name: true, projectId: true } },
       test: {
         select: {
           id: true,
@@ -89,19 +100,15 @@ async function loadRuns(params: {
 }
 
 function buildRunHistoryWhere(params: {
-  projectIds?: string[];
+  projectIds: string[];
   days: number;
   status: RunHistoryStatusFilter;
   trigger: RunHistoryTriggerFilter;
 }) {
-  const where: Prisma.TestRunWhereInput = {};
+  const where: Prisma.TestRunWhereInput = { test: { projectId: { in: params.projectIds } } };
 
   if (params.days > 0) {
     where.startedAt = { gte: new Date(Date.now() - params.days * 24 * 60 * 60 * 1000) };
-  }
-
-  if (params.projectIds) {
-    where.test = { projectId: { in: params.projectIds } };
   }
 
   if (params.status !== 'all') {
@@ -125,11 +132,11 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
     const accessibleProjectIds = await getAccessibleProjectIds(userId);
     const projectIds = req.query.projectId ? accessibleProjectIds.filter((id) => id === req.query.projectId) : accessibleProjectIds;
     const days = Number(req.query.days ?? 30);
-    const runs = await loadRuns({
+    const runs = (await loadRuns({
       projectIds,
       days,
       limit: 8
-    });
+    })).map((run) => scopeRunMetadata(run, isApiTokenRequest(req)));
 
     const byDay = runs.reduce<Record<string, { passed: number; failed: number; total: number }>>((acc, run) => {
       const day = getDayKey(run.startedAt);
@@ -311,12 +318,8 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         durationMs: true,
         error: true,
         environmentId: true,
-        schedule: {
-          select: {
-            id: true,
-            name: true
-          }
-        },
+        environment: { select: { projectId: true } },
+        schedule: { select: { id: true, name: true, projectId: true } },
         test: {
           select: {
             id: true,
@@ -331,7 +334,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
         }
       },
       orderBy: { startedAt: 'desc' }
-    }) as DashboardRun[];
+    }).then((rows) => rows.map((row) => scopeRunMetadata(row)));
 
     const runs = allRuns.slice(0, limit);
     const total = allRuns.length;

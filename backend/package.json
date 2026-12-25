@@ -16,6 +16,7 @@
     "seed": "tsx prisma/seed.ts"
   },
   "dependencies": {
+    "@ai-sdk/provider": "3.0.19",
     "@fastify/cors": "^11.2.0",
     "@fastify/helmet": "^13.0.2",
     "@fastify/jwt": "^10.0.0",
@@ -24,6 +25,7 @@
     "@playwright/test": "1.61.0",
     "@prisma/client": "^6.19.3",
     "adm-zip": "^0.6.1",
+    "ai": "6.0.353",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.76.4",
     "dotenv": "^16.4.7",

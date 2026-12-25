@@ -1,16 +1,51 @@
+import { TLSSocket } from 'node:tls';
+import { projectNegotiatedTls, type ObservedTls } from '../utils/passive-response-metadata';
 import { lookup } from 'node:dns/promises';
 import { request as httpRequest, type RequestOptions } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { URL } from 'node:url';
 import ipaddr from 'ipaddr.js';
 import type { Step } from '../types/step';
-import { VariableContext, type VariableValue } from '../utils/variable-context';
+import { isSecretVariableName, VariableContext, type VariableValue } from '../utils/variable-context';
 
 const MAX_REQUEST_BYTES = 512 * 1024;
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const BLOCKED_HEADERS = new Set(['host', 'content-length', 'transfer-encoding', 'connection', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'upgrade', 'expect']);
 const SENSITIVE_HEADER = /authorization|cookie|token|secret|api[-_]?key|credential|password/i;
+
+function isCredentialField(name: string) {
+  return isSecretVariableName(name) || /session[-_]?id/i.test(name) || SENSITIVE_HEADER.test(name);
+}
+
+// Observe already serialized data that this step explicitly sends; no
+// request/response body is retained here or passed to the result DTO.
+export function observeHttpCredentialFields(
+  query: URLSearchParams,
+  bodyType: NonNullable<NonNullable<Step['http']>['body']>['type'] | undefined,
+  body: string | undefined,
+  observe: (value: unknown) => void
+) {
+  for (const [name, value] of query) if (isCredentialField(name)) observe(value);
+  if (!body) return;
+  if (bodyType === 'form-urlencoded') {
+    for (const [name, value] of new URLSearchParams(body)) if (isCredentialField(name)) observe(value);
+  } else if (bodyType === 'json') {
+    // Serialization and body size validation precede this pass.
+    const pending: unknown[] = [JSON.parse(body)];
+    while (pending.length) {
+      const current = pending.pop();
+      if (Array.isArray(current)) {
+        for (const item of current) pending.push(item);
+      } else if (current && typeof current === 'object') {
+        for (const [name, value] of Object.entries(current)) {
+          if (isCredentialField(name)) observe(value);
+          else pending.push(value);
+        }
+      }
+    }
+  }
+}
 
 type HttpAssertion = NonNullable<NonNullable<Step['http']>['assertions']>[number];
 type HttpCapture = NonNullable<NonNullable<Step['http']>['capture']>[number];
@@ -153,7 +188,8 @@ function assertionFailureMessage(
   headers: Record<string, string | string[] | undefined>,
   json: unknown,
   text: string,
-  context: VariableContext
+  context: VariableContext,
+  omitExpectedValue = false
 ) {
   switch (assertion.type) {
     case 'statusEquals': return `Expected HTTP status ${assertion.expected}; received ${status}.`;
@@ -172,7 +208,7 @@ function assertionFailureMessage(
     case 'jsonPathContains': {
       const actual = jsonPathValue(json, assertion.path);
       const expected = context.resolveTyped(assertion.expected as VariableValue);
-      return `JSON path ${assertion.path} did not match expected ${diagnosticExpected(expected, context)}; actual value was ${diagnosticType(actual)}.`;
+      return `JSON path ${assertion.path} did not match expected ${omitExpectedValue ? "[redacted]" : diagnosticExpected(expected, context)}; actual value was ${diagnosticType(actual)}.`;
     }
     case 'jsonPathType': return `JSON path ${assertion.path} expected type ${assertion.expectedType}; actual type was ${diagnosticType(jsonPathValue(json, assertion.path))}.`;
     case 'jsonArrayLength': {
@@ -205,7 +241,21 @@ function sanitizeHeaderEntries(items: NonNullable<NonNullable<Step['http']>['hea
   return { headers, names };
 }
 
-async function sendOnce(url: URL, method: string, headers: Record<string, string>, body: string | undefined, deadline: number) {
+function readNegotiatedNodeTls(socket: unknown) {
+  if (!(socket instanceof TLSSocket)) return undefined;
+  try {
+    const peer = socket.getPeerCertificate(false);
+    return projectNegotiatedTls({
+      validFrom: peer?.valid_from, validTo: peer?.valid_to, protocol: socket.getProtocol(),
+      // A negative verdict needs an actual verification error, not merely
+      // the absence of an authorized flag. Do not expose the error text.
+      ...(socket.authorized === true ? { trusted: true }
+        : socket.authorized === false && socket.authorizationError ? { trusted: false } : {})
+    });
+  } catch { return undefined; }
+}
+async function sendOnce(url: URL, method: string, headers: Record<string, string>, body: string | undefined,
+  deadline: number, collectTls?: (status: number, location: string | undefined) => boolean) {
   const address = await resolveAllowedAddress(url.hostname);
   const timeoutMs = deadline - Date.now();
   if (timeoutMs <= 0) throw new HttpRequestError('HTTP request timed out.', 'HTTP_TIMEOUT');
@@ -221,8 +271,18 @@ async function sendOnce(url: URL, method: string, headers: Record<string, string
     ...(ipaddr.isValid(url.hostname) ? {} : { servername: url.hostname }),
     lookup: createPinnedAddressLookup(address)
   };
-  return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer; bytes: number; location?: string }>((resolve, reject) => {
+  return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: Buffer; bytes: number; location?: string; tls?: ObservedTls; observedAt: Date }>((resolve, reject) => {
     const req = transport(url, options, (res) => {
+      const observedAt = new Date();
+      // The response owns the negotiated socket at this point. It may be
+      // released after the body completes. Inspect only the final eligible hop.
+      let tls: ObservedTls | undefined;
+      try {
+        const location = typeof res.headers.location === 'string' ? res.headers.location : undefined;
+        if (url.protocol === 'https:' && collectTls?.(res.statusCode ?? 0, location)) {
+          tls = readNegotiatedNodeTls(res.socket);
+        }
+      } catch { /* no TLS observation; ordinary response is unchanged */ }
       const chunks: Buffer[] = [];
       let size = 0;
       res.on('data', (chunk: Buffer | string) => {
@@ -238,7 +298,8 @@ async function sendOnce(url: URL, method: string, headers: Record<string, string
         status: res.statusCode ?? 0,
         headers: res.headers,
         body: Buffer.concat(chunks),
-        bytes: size,
+        bytes: size, observedAt,
+        ...(tls ? { tls } : {}),
         ...(typeof res.headers.location === 'string' ? { location: res.headers.location } : {})
       }));
       res.on('error', reject);
@@ -250,18 +311,24 @@ async function sendOnce(url: URL, method: string, headers: Record<string, string
   });
 }
 
-async function sendWithRedirects(url: URL, method: string, headers: Record<string, string>, body: string | undefined, timeoutMs: number, follow: boolean) {
+async function sendWithRedirects(url: URL, method: string, headers: Record<string, string>, body: string | undefined,
+  timeoutMs: number, follow: boolean, mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>) {
   const deadline = Date.now() + timeoutMs;
   let current = url;
   let currentMethod = method;
   let currentBody = body;
   let currentHeaders = { ...headers };
   for (let redirects = 0; ; redirects += 1) {
-    const response = await sendOnce(current, currentMethod, currentHeaders, currentBody, deadline);
-    if (!follow || !response.location || ![301, 302, 303, 307, 308].includes(response.status)) return { response, finalUrl: current };
+    if(approvedRequest)await approvedRequest(current.href,currentMethod);
+    const response = await sendOnce(current, currentMethod, currentHeaders, currentBody, deadline,
+      mayObserve ? (status, location) =>
+        (!follow || !location || ![301, 302, 303, 307, 308].includes(status)) && mayObserve(current.href, currentMethod)
+        : undefined);
+    if (!follow || !response.location || ![301, 302, 303, 307, 308].includes(response.status)) return { response, finalUrl: current, finalMethod: currentMethod };
     if (redirects >= MAX_REDIRECTS) throw new HttpRequestError('The redirect limit was exceeded.', 'HTTP_SECURITY');
     const next = parseUrl(new URL(response.location, current).toString());
-    await resolveAllowedAddress(next.hostname);
+    if(approvedRequest&&current.protocol==='https:'&&next.protocol!=='https:')throw new HttpRequestError('HTTPS downgrade blocked.','HTTP_SECURITY');
+    if(!approvedRequest)await resolveAllowedAddress(next.hostname);
     if (next.origin !== current.origin) {
       if (currentBody !== undefined) throw new HttpRequestError('Cross-origin redirects are not followed for requests with a body.', 'HTTP_SECURITY');
       currentHeaders = Object.fromEntries(Object.entries(currentHeaders).filter(([name]) => ['accept', 'content-type', 'user-agent'].includes(name.toLowerCase())));
@@ -284,7 +351,7 @@ function buildBody(http: NonNullable<Step['http']>, context: VariableContext, st
   return params.toString();
 }
 
-function buildAssertions(assertions: HttpAssertion[], status: number, durationMs: number, headers: Record<string, string | string[] | undefined>, json: unknown, text: string, context: VariableContext) {
+function buildAssertions(assertions: HttpAssertion[], status: number, durationMs: number, headers: Record<string, string | string[] | undefined>, json: unknown, text: string, context: VariableContext, omitExpectedValue = false) {
   return assertions.map((assertion) => {
     let passed = false;
     switch (assertion.type) {
@@ -320,7 +387,7 @@ function buildAssertions(assertions: HttpAssertion[], status: number, durationMs
     return {
       type: assertion.type,
       passed,
-      message: passed ? 'Assertion passed.' : context.redact(assertionFailureMessage(assertion, status, durationMs, headers, json, text, context))
+      message: passed ? 'Assertion passed.' : context.redact(assertionFailureMessage(assertion, status, durationMs, headers, json, text, context, omitExpectedValue))
     };
   });
 }
@@ -343,24 +410,72 @@ function captureValue(capture: HttpCapture, status: number, durationMs: number, 
   }
 }
 
-export async function executeHttpRequest(step: Step, context: VariableContext, stepIndex: number) {
+export type HttpPassiveResponse = {
+  url: string;
+  method: string;
+  observedAt: Date;
+  metadata: () => {
+    status: number;
+    headers: Readonly<Record<string, string | string[] | undefined>>;
+    completeHeaders: true;
+    completeCookieHeaders: true;
+    tls?: ObservedTls;
+    contract?: { expectedStatus: number; passed: boolean };
+    jsonContract?: { count: number; passedCount: number };
+  };
+};
+
+export async function executeHttpRequest(step: Step, context: VariableContext, stepIndex: number,
+  observeSecret?: (value: unknown) => void, observeResponse?: (response: HttpPassiveResponse) => void,
+  mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>) {
   const config = step.http;
   if (!config) throw new HttpRequestError('HTTP request configuration is required.', 'HTTP_CONFIGURATION');
-  let url = parseUrl(context.interpolate(config.url, { stepIndex }));
-  for (const param of config.queryParams ?? []) if (param.enabled) url.searchParams.append(context.interpolate(param.key, { stepIndex }), context.interpolate(param.value, { stepIndex }));
+  const url = parseUrl(context.interpolate(config.url, { stepIndex }));
+  let hasDirectCredentials = false;
+  const rememberSecret = (value: unknown) => {
+    hasDirectCredentials ||= value !== '' && value !== null && value !== undefined;
+    observeSecret?.(value);
+  };
+  for (const param of config.queryParams ?? []) {
+    if (!param.enabled) continue;
+    const value = context.interpolate(param.value, { stepIndex });
+    if ('secret' in param && param.secret === true) rememberSecret(value);
+    url.searchParams.append(context.interpolate(param.key, { stepIndex }), value);
+  }
   const { headers, names } = sanitizeHeaderEntries(config.headers ?? []);
   for (const name of names) headers[name] = context.interpolate(headers[name], { stepIndex });
+  for (const name of names) {
+    if (isCredentialField(name) || config.headers?.some((item) => item.enabled && item.key.trim().toLowerCase() === name.toLowerCase() && item.secret)) {
+      rememberSecret(headers[name]);
+      const authValue = /^\s*(?:Basic|Bearer)\s+(\S+)\s*$/i.exec(headers[name])?.[1];
+      if (authValue) rememberSecret(authValue);
+    }
+  }
   const auth = config.auth ?? { type: 'none' as const };
-  if (auth.type === 'bearer') headers.Authorization = `Bearer ${context.interpolate(auth.token ?? '', { stepIndex })}`;
-  if (auth.type === 'basic') headers.Authorization = `Basic ${Buffer.from(`${context.interpolate(auth.username ?? '', { stepIndex })}:${context.interpolate(auth.password ?? '', { stepIndex })}`).toString('base64')}`;
+  if (auth.type === 'bearer') {
+    const token = context.interpolate(auth.token ?? '', { stepIndex });
+    rememberSecret(token);
+    headers.Authorization = `Bearer ${token}`;
+  }
+  if (auth.type === 'basic') {
+    const password = context.interpolate(auth.password ?? '', { stepIndex });
+    const authorization = Buffer.from(`${context.interpolate(auth.username ?? '', { stepIndex })}:${password}`).toString('base64');
+    rememberSecret(password);
+    rememberSecret(authorization);
+    headers.Authorization = `Basic ${authorization}`;
+  }
   if (auth.type === 'apiKey') {
     const name = auth.apiKeyName ?? '';
     if (!name || BLOCKED_HEADERS.has(name.toLowerCase()) || /[\r\n]/.test(name)) throw new HttpRequestError('API key header name is not permitted.', 'HTTP_CONFIGURATION');
-    headers[name] = context.interpolate(auth.apiKeyValue ?? '', { stepIndex });
+    const value = context.interpolate(auth.apiKeyValue ?? '', { stepIndex });
+    rememberSecret(value);
+    headers[name] = value;
     names.push(name);
   }
   const body = buildBody(config, context, stepIndex);
   if (body && Buffer.byteLength(body) > MAX_REQUEST_BYTES) throw new HttpRequestError('Request body exceeded the 512 KB limit.', 'HTTP_CONFIGURATION');
+  observeHttpCredentialFields(url.searchParams, config.body?.type, body, rememberSecret);
+  if (step.secret && body && config.body?.type === 'text') rememberSecret(body);
   if (body && !Object.keys(headers).some((name) => name.toLowerCase() === 'content-type')) {
     headers['Content-Type'] = config.body?.type === 'json' ? 'application/json' : config.body?.type === 'form-urlencoded' ? 'application/x-www-form-urlencoded' : 'text/plain; charset=utf-8';
   }
@@ -368,7 +483,7 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
   if (headerBytes > 32 * 1024) throw new HttpRequestError('Request headers exceeded the 32 KB limit.', 'HTTP_CONFIGURATION');
   if (Buffer.byteLength(url.toString()) > 8_192) throw new HttpRequestError('Request URL exceeds the 8 KB limit.', 'HTTP_CONFIGURATION');
   const started = Date.now();
-  const { response, finalUrl } = await sendWithRedirects(url, config.method, headers, body, config.timeoutMs ?? 15_000, config.followRedirects !== false);
+  const { response, finalUrl, finalMethod } = await sendWithRedirects(url, config.method, headers, body, config.timeoutMs ?? 15_000, config.followRedirects !== false, observeResponse ? mayObserve : undefined, approvedRequest);
   const durationMs = Date.now() - started;
   const text = response.body.toString('utf8');
   const contentType = String(response.headers['content-type'] ?? '');
@@ -376,18 +491,43 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
   if (/json/i.test(contentType) && text) {
     try { json = JSON.parse(text); } catch { throw new HttpRequestError('The server returned an invalid JSON response.', 'HTTP_NETWORK'); }
   }
-  const assertions = buildAssertions(config.assertions ?? [], response.status, durationMs, response.headers, json, text, context);
+  const assertions = buildAssertions(config.assertions ?? [], response.status, durationMs, response.headers, json, text, context, hasDirectCredentials || step.secret === true);
+  if (observeResponse) {
+    // Match only the real, existing status assertion on the final response.
+    // No additional URL is accessed and ordinary safeUrl output stays intact.
+    try {
+      const statusAssertions = (config.assertions ?? []).flatMap((assertion, index) =>
+        assertion.type === 'statusEquals' ? [{ expectedStatus: assertion.expected, passed: assertions[index].passed }] : []);
+      const jsonAssertions = (config.assertions ?? []).flatMap((assertion, index) =>
+        ['jsonPathExists', 'jsonPathType', 'jsonArrayLength', 'jsonPathEquals', 'jsonPathContains'].includes(assertion.type)
+          ? [assertions[index].passed] : []);
+      const { status, headers: observedHeaders, tls, observedAt } = response;
+      observeResponse({
+        url: finalUrl.href, method: finalMethod, observedAt,
+        metadata: () => ({
+          status, headers: observedHeaders, completeHeaders: true, completeCookieHeaders: true,
+          ...(tls ? { tls } : {}),
+          ...(statusAssertions.length === 1 ? { contract: statusAssertions[0] } : {}),
+          ...(jsonAssertions.length ? { jsonContract: { count: jsonAssertions.length, passedCount: jsonAssertions.filter(Boolean).length } } : {})
+        })
+      });
+    } catch { /* passive metadata must not alter ordinary execution */ }
+  }
   const captures: HttpExecutionSummary['captures'] = [];
   for (const capture of config.capture ?? []) {
     context.assertRuntimeWritable(capture.saveAs, capture.replace, stepIndex);
     const value = captureValue(capture, response.status, durationMs, response.headers, json, text);
     if (typeof value === 'string' && value.length > VariableContext.valueLimit) throw new HttpRequestError('Captured value exceeded the runtime variable size limit.', 'HTTP_CONFIGURATION');
-    const sourceHeader = capture.source === 'responseHeader' && SENSITIVE_HEADER.test(capture.headerName ?? '');
-    const secretPath = capture.source === 'jsonPath' && SENSITIVE_HEADER.test((capture.path ?? '').split(/[.\[\]]/).filter(Boolean).at(-1) ?? '');
+    const sourceHeader = capture.source === 'responseHeader' && isCredentialField(capture.headerName ?? '');
+    const secretPath = capture.source === 'jsonPath' && isCredentialField((capture.path ?? '').split(/[.\[\]]/).filter(Boolean).at(-1) ?? '');
     const unknownTextCapture = capture.source === 'textBody';
-    const secret = Boolean(capture.secret || sourceHeader || secretPath || unknownTextCapture || step.secret || auth.type !== 'none' || SENSITIVE_HEADER.test(capture.saveAs));
+    const secret = Boolean(capture.secret || sourceHeader || secretPath || unknownTextCapture || step.secret || auth.type !== 'none' || isCredentialField(capture.saveAs));
     context.setRuntime(capture.saveAs, value, { source: 'captured', secret, createdByStep: stepIndex + 1, replace: capture.replace });
     const entry = context.resolve(capture.saveAs)!;
+    if (entry.secret && observeSecret) {
+      // Preserve values of captures overwritten later in this same request.
+      observeSecret(value);
+    }
     captures.push({ variableName: capture.saveAs, type: entry.type, secret: entry.secret });
   }
   const summary: HttpExecutionSummary = {

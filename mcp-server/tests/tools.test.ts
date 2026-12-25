@@ -235,9 +235,10 @@ test('run results mask explicitly secret captured values and preserve non-secret
   await server.close();
 });
 
-test('run results expose only scoped artifact links and never filesystem artifact names', async () => {
+test('run results expose availability and archive metadata but never bearer tickets or filesystem artifact names', async () => {
   const { client, server } = await connectedClient(async () => Response.json({
     id: 'run-artifact', status: 'PASSED', screenshots: ['/api/artifacts?ticket=scoped-short-ticket'],
+    artifactStatus: 'quarantined', quarantinedArtifactCount: 2,
     trace: {
       available: true,
       downloadUrl: '/api/artifacts?ticket=scoped-trace-ticket',
@@ -247,9 +248,12 @@ test('run results expose only scoped artifact links and never filesystem artifac
   }));
   const response = await client.callTool({ name: 'get_run_results', arguments: { runId: 'run-artifact' } });
   const text = firstText(response);
-  assert.match(text, /scoped-short-ticket/);
-  assert.match(text, /scoped-trace-ticket/);
-  assert.doesNotMatch(text, /private-run\.zip|\/srv\/wrighttest/);
+  assert.match(text, /"available":true/);
+  assert.match(text, /"screenshotCount":1/);
+  assert.match(text, /"artifactStatus":"quarantined"/);
+  assert.match(text, /"quarantinedArtifactCount":2/);
+  assert.doesNotMatch(text, /scoped-short-ticket|scoped-trace-ticket|downloadUrl|viewerUrl|private-run\.zip|\/srv\/wrighttest/);
+  assert.doesNotMatch(JSON.stringify(response.structuredContent), /scoped-short-ticket|scoped-trace-ticket/);
   await client.close();
   await server.close();
 });
@@ -275,6 +279,38 @@ test('backend connection failures do not expose the configured API token', async
   const text = firstText(response);
   assert.equal(response.isError, true);
   assert.doesNotMatch(text, /unit-test-token/);
+  await client.close();
+  await server.close();
+});
+
+test('check metadata does not return credential literals in an older API payload', async () => {
+  const { client, server } = await connectedClient(async () => Response.json({
+    id: 'check-privacy', projectId: 'p1', name: 'Login check', url: 'https://example.test/login',
+    steps: [
+      { action: 'fill', selector: "page.getByLabel('Password')", value: 'synthetic-browser-credential' },
+      { action: 'httpRequest', http: {
+        method: 'GET', url: 'https://example.test/service?auth_code=synthetic-code',
+        auth: { type: 'bearer', token: 'synthetic-http-credential' },
+        headers: [{ key: 'Cookie', value: 'synthetic-cookie-value', enabled: true }]
+      } },
+      { action: 'assertText', selector: 'h1', expected: 'QA Dashboard' }
+    ]
+  }));
+  const response = await client.callTool({ name: 'get_check', arguments: { checkId: 'check-privacy' } });
+  assert.match(firstText(response), /QA Dashboard/);
+  assert.doesNotMatch(JSON.stringify(response), /synthetic-(browser-credential|code|http-credential|cookie-value)/);
+  await client.close();
+  await server.close();
+});
+
+test('API error output does not echo the connection token or a bearer artifact ticket', async () => {
+  const { client, server } = await connectedClient(async () => Response.json({
+    error: 'Request for /api/artifacts?ticket=synthetic-ticket-value using wtm_unit-test-token-not-real failed'
+  }, { status: 403 }));
+  const response = await client.callTool({ name: 'list_projects', arguments: {} });
+  assert.equal(response.isError, true);
+  assert.match(firstText(response), /403/);
+  assert.doesNotMatch(JSON.stringify(response), /synthetic-ticket-value|unit-test-token-not-real/);
   await client.close();
   await server.close();
 });

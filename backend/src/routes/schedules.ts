@@ -4,7 +4,11 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
 import { schedulerService } from '../services/scheduler';
-import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
+import { getAuthUser, getProjectAccessStatusCode, requireProjectRole, isApiTokenRequest } from '../utils/project-access';
+import {isVerifiedHumanSession} from '../utils/human-session';
+import {WorkspaceError} from '../services/ai-workspace-policy';
+import {isControlledGenericSchedule,genericScheduleActivationSchema} from '../services/ai-workspace-schedule-policy';
+import {activateGenericSchedule,makeGenericSchedulePreview,revokeGenericSchedule,updateGenericScheduleTime} from '../services/ai-workspace-generic-schedule';
 
 const ScheduleSchema = z.object({
   name: z.string().min(1).max(100),
@@ -20,6 +24,7 @@ const ScheduleSchema = z.object({
 const UpdateScheduleSchema = z.object({
   name: z.string().min(1).max(100).optional(),
   cron: z.string().min(1).optional(),
+  timezone: z.string().min(1).max(100).optional(),
   suiteId: z.string().optional().nullable(),
   testId: z.string().optional().nullable(),
   environmentId: z.string().optional().nullable(),
@@ -97,10 +102,10 @@ function groupRunsByTick(runs: Array<{
   });
 }
 
-function getNextRunAt(cronExpression: string, referenceDate: Date) {
+function getNextRunAt(cronExpression: string, referenceDate: Date, timezone?:string|null) {
   try {
     const interval = parseExpression(cronExpression, {
-      currentDate: referenceDate
+      currentDate: referenceDate, ...(timezone?{tz:timezone}:{})
     });
     return interval.next().toDate();
   } catch {
@@ -120,9 +125,9 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
     return prisma.schedule.findMany({
       where: { projectId: req.params.projectId },
       include: {
-        suite: true,
-        test: true,
-        environment: true,
+        suite: { select: { id: true, name: true, projectId: true, testIds: true } },
+        test: { select: { id: true, name: true, projectId: true, device: true, steps: true } },
+        environment: { select: { id: true, name: true, projectId: true } },
         runs: {
           orderBy: { startedAt: 'desc' },
           take: 1,
@@ -132,23 +137,31 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       orderBy: { createdAt: 'desc' }
     }).then((schedules) => schedules.map((schedule) => {
       const lastRun = schedule.runs[0];
+      const suite = schedule.suite?.projectId === schedule.projectId ? schedule.suite : null;
+      const test = schedule.test?.projectId === schedule.projectId ? schedule.test : null;
+      const environment = schedule.environment?.projectId === schedule.projectId ? schedule.environment : null;
 
       return {
         id: schedule.id,
         name: schedule.name,
         cron: schedule.cron,
+        timezone: schedule.timezone,
         projectId: schedule.projectId,
-        suiteId: schedule.suiteId,
-        suite: schedule.suite,
-        testId: schedule.testId,
-        test: schedule.test,
-        environmentId: schedule.environmentId,
-        environment: schedule.environment,
+        suiteId: suite?.id ?? null,
+        suite: suite ? { id: suite.id, name: suite.name, testIds: suite.testIds } : null,
+        testId: test?.id ?? null,
+        test: test ? {
+          id: test.id, name: test.name, device: test.device,
+          stepCount: Array.isArray(test.steps) ? test.steps.length : 0
+        } : null,
+        environmentId: environment?.id ?? null,
+        environment: environment ? { id: environment.id, name: environment.name } : null,
         enabled: schedule.enabled,
+        workspaceControlled:isControlledGenericSchedule(schedule),
         lastRunAt: lastRun?.startedAt ?? schedule.lastRunAt,
         lastRunStatus: lastRun?.status ?? null,
         nextRunAt: schedule.enabled
-          ? getNextRunAt(schedule.cron, lastRun?.startedAt ?? schedule.lastRunAt ?? schedule.createdAt)
+          ? getNextRunAt(schedule.cron, lastRun?.startedAt ?? schedule.lastRunAt ?? schedule.createdAt,schedule.timezone)
           : null,
         createdAt: schedule.createdAt
       };
@@ -198,6 +211,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
         id: schedule.id,
         name: schedule.name,
         cron: schedule.cron,
+        timezone: schedule.timezone,
         projectId: schedule.projectId,
         target: schedule.suite?.name ?? schedule.testId,
         lastRunAt: schedule.lastRunAt
@@ -252,6 +266,30 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
     }
   });
 
+  fastify.get<{Params:{id:string}}>('/schedules/:id/workspace-activation',async(req,reply)=>{
+    if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});
+    const row=await loadScheduleOr404(req.params.id);if(!row)return reply.status(404).send({code:'NOT_FOUND'});
+    const {userId}=getAuthUser(req);
+    try{await requireProjectRole(row.projectId,userId,['OWNER','EDITOR']);}catch{return reply.status(403).send({code:'FORBIDDEN'});}
+    const workspaceControlled=isControlledGenericSchedule(row),activation=genericScheduleActivationSchema.safeParse(row.workspaceActivation).data;
+    const status={workspaceControlled,enabled:row.enabled,cron:row.cron,timezone:row.timezone??'UTC',consumedAt:activation?.state==='CONSUMED'?activation.consumedAt:null,lastRunAt:row.lastRunAt?.toISOString()??null,state:activation?.state??null,...(activation?.state==='ARMED'?{nextRunAt:activation.nextRunAt}:{})};
+    if(!workspaceControlled)return {...status,eligible:false,code:'UNSUPPORTED_TASK'};
+    try{const {preview}=await makeGenericSchedulePreview(prisma,row,userId,new Date());return {...status,eligible:true,preview};}
+    catch(e){return {...status,eligible:false,code:e instanceof WorkspaceError?e.code:'PLAN_STALE'};}
+  });
+  fastify.post<{Params:{id:string}}>('/schedules/:id/workspace-activation',{bodyLimit:1024},async(req,reply)=>{
+    if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});
+    const payload=z.strictObject({version:z.string().regex(/^[a-f0-9]{64}$/),confirmed:z.literal(true)}).safeParse(req.body);
+    if(!payload.success)return reply.status(400).send({code:'INVALID_INPUT'});
+    const row=await loadScheduleOr404(req.params.id);if(!row)return reply.status(404).send({code:'NOT_FOUND'});
+    const {userId}=getAuthUser(req);
+    try{await requireProjectRole(row.projectId,userId,['OWNER','EDITOR']);
+      const activated=await activateGenericSchedule(row,userId,payload.data.version),state=genericScheduleActivationSchema.safeParse(activated.workspaceActivation).data;
+      schedulerService.register(activated);
+      return {id:activated.id,workspaceControlled:true,enabled:activated.enabled,nextRunAt:state?.state==='ARMED'?state.nextRunAt:null,oneShot:true};
+    }catch(e){if(e instanceof WorkspaceError)return reply.status(e.statusCode).send({code:e.code});return reply.status(409).send({code:'PLAN_STALE'});}
+  });
+
   fastify.patch<{ Params: { id: string } }>('/schedules/:id', async (req, reply) => {
     const result = UpdateScheduleSchema.safeParse(req.body);
     if (!result.success) {
@@ -268,6 +306,20 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
 
+    if(isControlledGenericSchedule(current)){
+      if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});
+      try{
+        const keys=Object.keys(result.data);
+        if(keys.length===1&&result.data.enabled===false){
+          const revoked=await revokeGenericSchedule(current,userId);schedulerService.unregister(revoked.id);return revoked;
+        }
+        if(keys.length>0&&keys.every(key=>key==='cron'||key==='timezone')){
+          const updated=await updateGenericScheduleTime(current,userId,result.data.cron??current.cron,result.data.timezone??current.timezone??'UTC');return updated;
+        }
+        return reply.status(409).send({code:'PLAN_STALE'});
+      }catch(e){if(e instanceof WorkspaceError)return reply.status(e.statusCode).send({code:e.code});return reply.status(409).send({code:'PLAN_STALE'});}
+    }
+    if(current.workspaceTaskRef&&Object.keys(result.data).some(key=>key!=='enabled'||result.data.enabled!==false))return reply.status(409).send({code:'PLAN_STALE'});
     const next = {
       name: result.data.name ?? current.name,
       cron: result.data.cron ?? current.cron,
@@ -317,6 +369,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
 
       const { userId } = getAuthUser(req);
       await requireProjectRole(current.projectId, userId, ['OWNER', 'EDITOR']);
+      if(isControlledGenericSchedule(current)&&(!isVerifiedHumanSession(req)||isApiTokenRequest(req)))return reply.status(403).send({code:'FORBIDDEN'});
 
       schedulerService.unregister(req.params.id);
       await prisma.schedule.delete({ where: { id: req.params.id } });

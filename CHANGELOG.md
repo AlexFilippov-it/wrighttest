@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0
+
+- Added an integrated AI Workspace with persisted conversations, project/environment onboarding, native Check authoring and incremental edits, bounded typed plans, approvals and run history.
+- Added Smart Element Discovery and evidence-based, human-approved locator repair; external isolated Browser execution has an optional, OFF-by-default Compose profile with separated browser/gateway services. Verified in a mixed-platform configuration and a separate native Linux amd64 sandbox probe. Publication requires the full native Compose/hosted CI gates to pass.
+- Expanded Browser, HTTP and read-only SQL workflows, typed variable capture/handoff, Suite composition, approved scheduling and run-specific diagnostics.
+- Added scoped passive Security observations, endpoint inventory, 20 bounded rules, finding lifecycle, optional model-backed recommendations and a separate read-only Security MCP profile.
+- Added administrator-managed OpenAI-compatible AI providers, write-only encrypted keys, resolved provider selection and bounded context/replay handling.
+- Strengthened selected role and artifact safeguards, including provenance-bound tickets for eligible ordinary artifacts and archival of unverified historical artifacts.
+- Added English release documentation and a synthetic Product Tour. Targeted local acceptance passed; full Stage 0/role matrix, broader external workflows and production release remain unverified. See [release notes](docs/release/v0.5.0/release-notes.md).
+
 ## 0.4.0 - 2026-11-09
 
 - Added HTTP/API testing with response assertions and capture, project database connections and SQL steps, typed variables, data-driven Checks, and sequential Suite Runs with explicit variable handoff.

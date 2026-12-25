@@ -1,0 +1,269 @@
+{
+  "release": "v0.5.0",
+  "source": "Actual local disposable WrightTest UI; no mock or generated screenshot; synthetic test records only",
+  "model": "gpt-6-luna",
+  "locale": "en",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "screenshots": {
+    "ai-workspace": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "273b14eaffc30d25ad2fe50ac2a075d7e262619e097b54d27df2493c14f40f7a",
+      "facts": {
+        "checkId": "cmy2ybqcg002k8ztf5uqdvkt5",
+        "runId": "cmy2ybqdj002m8ztf4o3ki07b",
+        "status": "PASSED",
+        "modelCalls": 2
+      }
+    },
+    "ai-discovery": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "09de3bc3d1f2f6076b52d56f2ed732cb0ea458b13083cfac59ebe7a5cc368a0a",
+      "facts": {
+        "checkId": "cmy2ybqcg002k8ztf5uqdvkt5",
+        "locatorStatus": "CONFIRMED",
+        "candidateCounts": [
+          3,
+          4
+        ],
+        "modelCalls": 2,
+        "totalTokens": 2324
+      }
+    },
+    "ai-execution": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "d4ae18bd62add229414da36c0a66968d22a6f7678ed58fa2a5becb387acca645",
+      "facts": {
+        "checkId": "cmy2ybqcg002k8ztf5uqdvkt5",
+        "runId": "cmy2ybqdj002m8ztf4o3ki07b",
+        "stepsPassed": 4,
+        "stepsTotal": 4
+      }
+    },
+    "ai-full-workflow": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "b49b57a8e3c76675b028b6a0f059a85ac9f35ea407ed294d66544df41e61a548",
+      "facts": {
+        "suiteId": "cmy2yfw9q003i8ztfn7rmgyeu",
+        "suiteRunId": "cmy2yfwan003k8ztfjwkl1zm1",
+        "checkIds": [
+          "cmy2yebiz00348ztf0vwbtn46",
+          "cmy2yfdz0003a8ztfq8v0i7vs",
+          "cmy2yfkqy003e8ztfuj05l3q3"
+        ],
+        "checksPassed": 3,
+        "checksTotal": 3,
+        "syntheticOrders": 1,
+        "postOrder": 1,
+        "orderRead": 1,
+        "variable": "ORDER_ID",
+        "modelCalls": 4
+      }
+    },
+    "ai-self-healing": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "3d9cf83e5e9c48fb30cabf6f09f13f65f42efcaa98821f6b2685270272fe5116",
+      "facts": {
+        "checkId": "cmy2y5nn0002g8zqxr5rssfhe",
+        "baselineRunId": "cmy2y5pk1002k8zqxptmowztk",
+        "failedRunId": "cmy2y5wiy002s8zqxn3gqd57m",
+        "repairId": "0f7d2463-8faf-4485-9fd6-21394713050d",
+        "rerunId": "cmy2y68b7002y8zqxuskju2ff",
+        "rerunModelCalls": 0,
+        "modelCalls": 3,
+        "selectors": "old-price → new-price",
+        "result": "PASSED",
+        "selectorOnly": true
+      }
+    },
+    "security-overview": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "aa5a4c8fe8b836fb937b1fb4b8009d2c8097272b332d058b44cc2992cff0360d",
+      "facts": {
+        "knownEndpoints": 2,
+        "evaluatedPairs": 39,
+        "possiblePairs": 40,
+        "PASS": 8,
+        "FAIL": 5,
+        "NOT_TESTED": 7,
+        "NA": 19,
+        "detected": 5,
+        "confirmed": 0
+      }
+    },
+    "security-endpoints": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "822fb4d01cc736c4f0c946c4532c924cce5ec6c895209088cc8aabec163e4458",
+      "facts": {
+        "observedEndpoints": 2,
+        "source": "Traffic",
+        "ordinaryRun": true
+      }
+    },
+    "security-ai-analysis": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "1fd616374d1dcd8a069922f5e56ca73f35077981197e7046b50aee076e825657",
+      "facts": {
+        "status": "SUCCEEDED",
+        "id": "cmy2ybrms002o8ztfbylkh5p7",
+        "model": "gpt-6-luna",
+        "providerName": "OpenAI — GPT-6 Luna",
+        "advice": {
+          "REMEDIATION": 5,
+          "COVERAGE": 7,
+          "ANALYSIS": 1
+        },
+        "summary": "Stored evidence shows five detected signals and several NOT TESTED rules; these are review guidance, not confirmed findings. Remediation should be followed by a fresh ordinary functional observation. Missing evidence is not a vulnerability."
+      }
+    },
+    "ai-providers": {
+      "status": "VERIFIED",
+      "synthetic": true,
+      "sha256": "50ad09dd8cfb8ca769de9b991c84dc741729372b476a4b45488e8d3973bb5b91",
+      "facts": {
+        "provider": "OpenAI — GPT-6 Luna",
+        "model": "gpt-6-luna",
+        "secretDisplayed": false
+      }
+    }
+  },
+  "limits": [
+    "Two initial English discovery requests failed closed: enter/search not recognized in current strict fill verb allowlist. Explicit fill succeeded.",
+    "Initial one-shot checkout planning failed closed; no target order was created. Granular authoring prepared Browser, API and SQL Checks and a Suite. First separate API plan failed closed; typed literal clarification succeeded. Exactly one isolated synthetic order was executed.",
+    "Security recommendations are passive observations and manual guidance only, not confirmed vulnerabilities.",
+    "Fixture addresses are disposable Docker/loopback endpoints and fixture@example.test is synthetic; no production account, target, payment, real order or credentials displayed.",
+    "Optional requested follow-up extending an existing search Check: first English request returned clarification (1 AI call), explicit find/opened-page retry was rejected INVALID_RESPONSE before AI dispatch (0 calls); no Check mutation or extension claim. Existing 4-step Check remains passed."
+  ],
+  "userDemo": {
+    "health": "PASS",
+    "unchanged15TableFingerprints": true,
+    "newGrantCheckRun": false
+  },
+  "actualModelCalls": {
+    "discovery": 4,
+    "checkout": 6,
+    "securityAnalysis": 1,
+    "healing": 3,
+    "extension": 1,
+    "total": 15,
+    "successfulDiscoveryTokenUsage": 2324,
+    "otherTokenUsage": "NOT_AVAILABLE"
+  },
+  "postCaptureEnglishIntentAcceptance": {
+    "userStory": "English search-for/enter intent and explicit continuation",
+    "initialAttempt": {
+      "status": "FAILED",
+      "error": "DISCOVERY_UNRESOLVED",
+      "calls": 2
+    },
+    "checkId": "cmy2yxcsj002i8z1ircgyeepn",
+    "runId": "cmy2yxcso002k8z1ic4mogzwa",
+    "first": {
+      "status": "PASSED",
+      "steps": 4,
+      "modelCalls": 2,
+      "metrics": {
+        "status": "CONFIRMED",
+        "elapsedMs": 10765,
+        "modelCalls": 2,
+        "tokenUsage": {
+          "complete": true,
+          "totalTokens": 2454,
+          "promptTokens": 1797,
+          "reportedCalls": 2,
+          "completionTokens": 657
+        },
+        "locatorStatus": "CONFIRMED",
+        "scopeRevision": 1,
+        "snapshotCount": 5,
+        "candidateCounts": [
+          3,
+          4
+        ],
+        "isolationRevision": 1,
+        "optionalAssetBlocks": 0,
+        "optionalTelemetryBlocks": 0
+      }
+    },
+    "extension": {
+      "status": "SUCCEEDED",
+      "operation": "DISCOVERY_EDIT",
+      "modelCalls": 2,
+      "metrics": {
+        "status": "CONFIRMED",
+        "elapsedMs": 8372,
+        "modelCalls": 2,
+        "tokenUsage": {
+          "complete": true,
+          "totalTokens": 2190,
+          "promptTokens": 1787,
+          "reportedCalls": 2,
+          "completionTokens": 403
+        },
+        "locatorStatus": "CONFIRMED",
+        "scopeRevision": 1,
+        "snapshotCount": 6,
+        "candidateCounts": [
+          4,
+          3
+        ],
+        "isolationRevision": 1,
+        "optionalAssetBlocks": 0,
+        "optionalTelemetryBlocks": 0
+      },
+      "oldStepsJSONSHA256": "28be73ec696b789b1038967d198af068ef019649597b923ec635c0671d67c213",
+      "oldAssertionsJSONSHA256": "c2dd13fb14a760d3674923894a0412c2a6ed3ba8795598fcd6c46d725f95504e",
+      "prefixByteEqual": true,
+      "assertionBytesEqual": true,
+      "totalSteps": 8,
+      "totalRuns": 1,
+      "totalChecks": 1,
+      "insertedSteps": [
+        {
+          "action": "click",
+          "selector": "wt1:{\"target\":{\"kind\":\"role\",\"role\":\"link\",\"name\":\"View API Router\"}}",
+          "elementText": "View API Router"
+        },
+        {
+          "action": "assertVisible",
+          "selector": "wt1:{\"target\":{\"kind\":\"role\",\"role\":\"heading\",\"name\":\"API Router\"}}",
+          "elementText": "API Router"
+        },
+        {
+          "action": "assertVisible",
+          "selector": "wt1:{\"target\":{\"kind\":\"testId\",\"value\":\"description\"}}",
+          "elementText": "Connect and route API requests"
+        },
+        {
+          "action": "assertVisible",
+          "selector": "wt1:{\"target\":{\"kind\":\"role\",\"role\":\"link\",\"name\":\"Website\"}}",
+          "elementText": "Website"
+        }
+      ]
+    },
+    "modelCallsTotal": 6,
+    "measuredTokens": 4644,
+    "targetedUnitTests": 13,
+    "neighborPolicyTests": 26,
+    "backendTypeScript": "PASS",
+    "captureHistoryUnchanged": true,
+    "userDemoFingerprintsUnchanged": 15,
+    "fixtureTraffic": {
+      "GET /": 4,
+      "GET /apps": 4,
+      "GET /apps/api-router": 1,
+      "POST": 0
+    },
+    "note": "The existing nine screenshots are historical verified captures, unchanged. This later targeted check validates the EN intent patch, not a new screenshot release."
+  }
+}

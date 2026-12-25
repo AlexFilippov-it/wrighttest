@@ -8,6 +8,7 @@ import type { Step } from '../types/step';
 import {
   getAuthUser,
   getProjectAccessStatusCode,
+  isApiTokenRequest,
   requireProjectRole
 } from '../utils/project-access';
 import { hasAssertionSteps } from '../utils/step-validation';
@@ -73,6 +74,7 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
   fastify.put<{ Params: { projectId: string; environmentId: string } }>(
     '/projects/:projectId/authentication/:environmentId',
     async (req, reply) => {
+      if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage project authentication' });
       const body = ConfigureAuthStateSchema.safeParse(req.body);
       if (!body.success) {
         return reply.status(400).send({ error: body.error.flatten() });
@@ -147,8 +149,8 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
       }
 
       if (authCheckChanged && existing?.storageKey) {
-        await deleteAuthStateArtifact(existing.storageKey).catch((error) => {
-          console.error(`[AuthState] Failed to remove state ${existing.storageKey}:`, error);
+        await deleteAuthStateArtifact(existing.storageKey).catch(() => {
+          console.error('[AuthState] Failed to remove saved authentication state.');
         });
       }
 
@@ -166,6 +168,7 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
   fastify.post<{ Params: { projectId: string; environmentId: string } }>(
     '/projects/:projectId/authentication/:environmentId/refresh',
     async (req, reply) => {
+      if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage project authentication' });
       const { userId } = getAuthUser(req);
       try {
         await requireProjectRole(req.params.projectId, userId, ['OWNER', 'EDITOR']);
@@ -242,11 +245,11 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
           data: {
             status: 'FAILED',
             finishedAt: new Date(),
-            error: error instanceof Error ? error.message : String(error)
+            error: 'Authentication refresh could not be queued.'
           }
         });
         await failAuthRefresh(profile.id, error);
-        throw error;
+        return reply.status(503).send({ error: 'Authentication refresh could not be queued.' });
       }
     }
   );
@@ -254,6 +257,7 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
   fastify.delete<{ Params: { projectId: string; environmentId: string } }>(
     '/projects/:projectId/authentication/:environmentId',
     async (req, reply) => {
+      if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage project authentication' });
       const { userId } = getAuthUser(req);
       try {
         await requireProjectRole(req.params.projectId, userId, ['OWNER', 'EDITOR']);
@@ -277,8 +281,8 @@ export async function projectAuthRoutes(fastify: FastifyInstance) {
       }
 
       await prisma.projectAuthState.delete({ where: { id: profile.id } });
-      await deleteAuthStateArtifact(profile.storageKey).catch((error) => {
-        console.error(`[AuthState] Failed to remove state ${profile.storageKey}:`, error);
+      await deleteAuthStateArtifact(profile.storageKey).catch(() => {
+        console.error('[AuthState] Failed to remove saved authentication state.');
       });
       return reply.status(204).send();
     }

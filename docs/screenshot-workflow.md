@@ -51,3 +51,15 @@ PNG originals are kept under `docs/release/screenshots/`. When the website check
 - Public website images are under `wrighttest.com-source/public/images/screenshots/` and are referenced by the Astro gallery and MCP page.
 - Review `capture-report.json`; every requested screen must be marked captured or have a specific skip reason.
 - Run the website build and inspect the homepage gallery and `/mcp/` at desktop and mobile widths before publishing. Production deployment is a separate, explicit step.
+
+## v0.5.0 release evidence
+
+The nine AI and Security screenshots are listed separately in the manifest's `releaseScreenshots.v0.5.0` group. They are captured from real, authorized disposable QA environments using English UI, synthetic data and a configured real provider, not the default mocked/seeded screenshot workflow. A failed/intermediate frame is not eligible for the public gallery. The isolated fixture targets shown in the captures are disposable local test targets.
+
+After collecting and reviewing the real evidence, validate and build publication copies without contacting a model or target:
+
+```bash
+npm run screenshots:capture -- --release-v050
+```
+
+This command reads the reviewed PNGs and their `evidence.json` in `docs/release/v0.5.0/screenshots/`, verifies the manifest paths, digests and 1440 × 900 dimensions, and creates the matching WebP files and `capture-report.json`. It requires `cwebp` on the operator's PATH. Missing or invalid evidence fails the export; it is not replaced with a fixture/mock image. This is a validation/export pass, not an automatic recapture or a paid AI test. The ordinary screenshot capture command remains unchanged. Copy only the final validated WebP files to the website preview; actual publication is separate.

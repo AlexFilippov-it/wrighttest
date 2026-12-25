@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Card, Checkbox, Input, Layout, Modal, Popconfirm, Radio, Select, Space, Table, Tag, Typography, message } from 'antd';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, EditOutlined, PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { createSuite, deleteSuite, getEnvironments, getSuites, runSuite, updateSuite } from '../api/client';
 import AppHeader from '../components/AppHeader';
@@ -26,6 +26,8 @@ export default function SuitesPage() {
   const { t, i18n } = useTranslation();
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const requestedSuiteId = query.get('suiteId');
   const { project } = useProjectShell();
   const [suites, setSuites] = useState<Suite[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
@@ -187,12 +189,12 @@ export default function SuitesPage() {
           ) : (
             <Card className="wt-content-surface">
               <Table
-                dataSource={suites}
+                dataSource={requestedSuiteId ? [...suites].sort((a, b) => Number(b.id === requestedSuiteId) - Number(a.id === requestedSuiteId)) : suites}
                 rowKey="id"
                 loading={loading}
                 pagination={false}
                 columns={[
-                  { title: t('suites.name'), dataIndex: 'name' },
+                  { title: t('suites.name'), dataIndex: 'name', render: (name: string, row: Suite) => <Space wrap>{name}{row.id === requestedSuiteId && <Tag color="blue">{t('aiWorkspace.linkedSuite')}</Tag>}</Space> },
                   { title: t('suites.executionMode'), dataIndex: 'executionMode', render: (mode: Suite['executionMode']) => <Tag>{t(mode === 'SEQUENTIAL' ? 'suites.sequential' : 'suites.independent')}</Tag> },
                   {
                     title: t('suites.tests'),

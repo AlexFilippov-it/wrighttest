@@ -334,6 +334,65 @@
   justify-content: flex-end;
 }
 
+.wt-editor-step-sortable {
+  position: relative;
+  min-width: 0;
+}
+
+.wt-editor-step-sortable--dragging {
+  opacity: 0.52;
+}
+
+.wt-editor-step-sortable--drop-before::before,
+.wt-editor-step-sortable--drop-after::after {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  left: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--wt-color-primary, #2563eb);
+  content: '';
+  pointer-events: none;
+}
+
+.wt-editor-step-sortable--drop-before::before {
+  top: -7px;
+}
+
+.wt-editor-step-sortable--drop-after::after {
+  bottom: -7px;
+}
+
+.wt-editor-step-card__drag-handle {
+  display: inline-flex;
+  width: 24px;
+  min-width: 24px;
+  height: 28px;
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  color: #8c8c8c;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.wt-editor-step-card__drag-handle:active {
+  cursor: grabbing;
+}
+
+.wt-editor-step-card__drag-handle[aria-disabled='true'] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.wt-editor-step-card__drag-handle:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--wt-color-primary, #2563eb);
+  outline-offset: 1px;
+}
+
 .wt-editor-step-card__title {
   min-width: 0;
   max-width: 100%;

@@ -1,5 +1,7 @@
 # AI-Assisted Test Generation
 
+> This guide describes the external stdio MCP workflow. For built-in natural-language authoring and provider setup in v0.5.0, use [AI Workspace](ai-workspace.md).
+
 WrightTest does not run an LLM in the backend. Test generation is performed by an external AI client, such as Codex or Claude, using the local WrightTest stdio MCP server. The client explores a public page through isolated Playwright sessions, builds a plan from observed behavior, and uses the existing WrightTest API tools to create Checks and Suites and to inspect runs.
 
 For MCP installation, API-token creation, client configuration, roles, and the complete tool list, see [MCP Server setup](./mcp-server.md). Codex users can apply the repository skill at [`.agents/skills/wrighttest-ai-test-generation/SKILL.md`](../.agents/skills/wrighttest-ai-test-generation/SKILL.md).

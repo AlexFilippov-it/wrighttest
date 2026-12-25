@@ -47,9 +47,7 @@ export async function resolveAuthStateForExecution(input: {
     return state;
   } catch (error) {
     if (error instanceof Error && error.message === AUTH_STATE_MISSING_ERROR) throw error;
-    const message = `Saved authentication state could not be loaded. Refresh authentication in Project Settings. ${
-      error instanceof Error ? error.message : String(error)
-    }`;
+    const message = 'Saved authentication state could not be loaded. Refresh authentication in Project Settings.';
     await prisma.projectAuthState.updateMany({
       where: { id: profile.id, storageKey: profile.storageKey },
       data: {
@@ -109,8 +107,8 @@ export async function completeAuthRefresh(input: {
   }
 
   if (profile.storageKey && profile.storageKey !== nextStorageKey) {
-    await authStateStorage.delete(profile.storageKey).catch((error) => {
-      console.error(`[AuthState] Failed to remove superseded state ${profile.storageKey}:`, error);
+    await authStateStorage.delete(profile.storageKey).catch(() => {
+      console.error('[AuthState] Failed to remove superseded state.');
     });
   }
 }

@@ -1,4 +1,5 @@
 import type { Locator, Page } from 'playwright';
+import { isSmartLocator, resolveSmartLocator } from './smart-locator';
 
 const ALLOWED_LOCATOR_PREFIXES = [
   'page.getByRole(',
@@ -20,6 +21,7 @@ export function isSafeLocator(selector: string): boolean {
 
 export function resolveLocator(page: Page, selector: string): Locator {
   const normalized = selector.trim();
+  if (isSmartLocator(normalized)) return resolveSmartLocator(page, normalized);
   if (MALFORMED_PAGE_LOCATOR_PREFIX.test(normalized)) {
     throw new Error(
       `Malformed locator rejected: "${normalized.slice(0, 80)}". Use "page." for Playwright locators, not "page1." or other variants.`

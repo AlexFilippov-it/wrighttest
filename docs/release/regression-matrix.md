@@ -86,3 +86,89 @@ Run date: 2026-11-09. Phase 8.2 evidence is labeled as historical where applicab
 | UI smoke | `npm run test:e2e:isolated` | PASS | 19/19 passed against a separate disposable PostgreSQL/backend. Includes UI role flows; it is not proof of authorization for every API endpoint. |
 
 `PASS` applies only to the exact command/scenario listed. `PARTIAL` and `SKIPPED` are not release passes.
+
+## Stage 0 — artifact quarantine follow-up (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Positive provenance, absence/mismatch of marker, identity change, artifact path and redaction helpers | PASS | 11/11 focused synthetic unit tests, including existing relevant helpers. No actual historical artifact opened. |
+| Legacy/partial result, v2/v3 ticket handling, identity/role/project/API-token boundary, validation standby; normal new trace/screenshot | PASS | 2/2 focused existing backend route/worker tests against a temporary isolated PG+Redis, including ordinary Browser failure diagnostics and Trace Viewer. No working DB. |
+| MCP safe archive availability/count without links | PASS | 1/1 targeted mock test; 16 nonmatching not run. |
+| Frontend archive, mixed verified/unverified artifact state and normal state | PASS | 3/3 synthetic helper tests; browser visual rendering NOT TESTED. |
+| Ordinary Browser/HTTP/SQL Check, mixed Check, sequential Suite and variable handoff | PASS | 6/6 synthetic positive executions on independent temporary Mac stand. New ordinary Browser Check reported trace.available=true, two screenshots; content not fetched in this smoke. |
+| TypeScript and localization | PASS | Backend/frontend/MCP/E2E typecheck and i18n (1399 messages). |
+| Historical file and run retention | PASS (metadata) | 1515 PNG and 331 ZIP counts unchanged; policy implementation only, no historical download tests. |
+| Previously policy-blocked Stage 0 full-server E2E / final comprehensive acceptance | NOT TESTED | Not rerun or bypassed. No broad repeat of Stage 0 audit. |
+
+Gate: **quarantine implementation accepted in targeted local scope; formal Stage 0 remains NO-GO for Stage 1 because the required previously blocked E2E remains NOT TESTED**. No push/deploy.
+
+## Security configuration — targeted acceptance (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Migration and schema | PASS | 26/26 migrations applied to a newly created disposable PostgreSQL cluster; no working DB migration/seed. Prisma generation and backend TypeScript passed. |
+| Scope and configuration validation | PASS | 10/10 focused pure tests (4 new configuration tests, 6 existing scope tests). |
+| API persistence and permissions | PASS | 1/1 synthetic Fastify-inject integration test with real isolated PostgreSQL and signed-JWT fixture middleware. Default GET has no writes; canonical origins, expiry, enable/disable, revision, owner-only update, Editor/Viewer read-only, pending/foreign/token denial, cross-environment and DB constraints, role downgrade. This does not constitute live-server authentication or comprehensive E2E coverage. |
+| UI | PASS | 4/4 frontend unit tests and isolated browser with mocked API. Owner validation/error/success, Editor/Viewer read-only, expired, empty/failed states; desktop 1440, tablet 768, mobile 390 without horizontal overflow. No real backend E2E. |
+| Ordinary Check | PASS | Independent migrated stand: backend and health/db healthy; one loopback synthetic HTTP Check 1/1 PASS, 1000 ms, no failed/skipped. Private temporary resources cleaned. |
+| Types and localization | PASS | Backend/frontend tsc, i18n (1436 EN/RU messages), git diff --check. |
+| Prior Stage 0 comprehensive E2E | NOT TESTED | Not repeated, bypassed, or reclassified. No full regression; no network Security execution. |
+
+**Decision:** scoped configuration-only implementation complete locally. This is not a production or broad security release approval. No commit, push, deployment, dependency addition or production change.
+
+## Security Core 1.2 — targeted acceptance (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Additive migration and startup | PASS | 27/27 migrations applied to fresh disposable PostgreSQL; separate normal backend startup, /health/db healthy. No working DB migration/seed. |
+| Catalog, normalization and offline rules | PASS | 13/13 focused backend unit (3 new Core, 10 previous configuration/scope), 2/2 Fastify-inject isolated PostgreSQL route fixtures with synthetic data. Checked manual/import merge, canonical template keys, cross-project/environment checks, role gates, collection opt-in and stale revision, safe metadata, no-observation histories and offline analysis. No external reference or target visited. |
+| Passive projection and privacy | PASS | 4/4 pure synthetic collector/projector tests. No raw query/path secret, header/cookie value or request/response body stored by the collector; unknown path segments generalized. Tests demonstrate the specified structural boundary, not a proof of arbitrary secret detection. |
+| Ordinary HTTP + Browser Check and automatic catalog | PASS | Separate fresh local PG/Redis synthetic fixture. Three ordinary steps passed in 1,011 ms, explicit selected environment and NORMAL mode. Exactly two local fixture GETs expected/observed, two normalized catalog records (`GET /api/items/{value}`, `GET /catalog/{value}`), same Check relation and observation times; query/concrete demo segment omitted. First harness invocation omitted environmentId and correctly yielded an empty catalog while ordinary Check passed; fixture corrected without changing product behavior. Owned temporary processes and data cleaned. |
+| UI | PASS | 7/7 frontend unit and narrow isolated mocked API browser scenario Owner/Viewer, manual and local JSON import, selection/category, offline result display, read-only role, mobile 390 no document overflow. Not a real server security E2E; OWASP tags checked with final TypeScript. |
+| TypeScript and localization | PASS | Backend/frontend tsc, i18n (1520 EN/RU messages), git diff --check. |
+| TLS certificate/protocol and specific session-cookie identity | NOT TESTED | No verified TLS or cookie-identity metadata collected; the corresponding rules report insufficient evidence. Browser incomplete header map does not prove header/cookie absence. |
+| Prior Stage 0 comprehensive E2E | NOT TESTED | Not repeated, bypassed, or reclassified. No complete Stage 0 audit or regression. |
+
+**Decision:** scoped passive Security Core 1.2 complete on local checkout. This does not constitute a release or approval for active security execution. No new dependency, service, commit, push, deployment or production change.
+
+## Security Dashboard — targeted acceptance (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Additive migration | PASS | All 28 migrations applied to fresh disposable PostgreSQL, including SecurityFinding and SecurityFindingEvent; working DB untouched. |
+| Lifecycle, dedup and coverage | PASS | 3/3 tests, no skips: decision validation, in-process Dashboard API/DB lifecycle fixture, existing passive Core route fixture. Synthetic FAIL creates finding, repeated analysis/same run does not inflate count, new failure updates, later PASS does not autoclose, Owner resolves, later fresh failure reopens, stale replay and same-run PASS cannot resolve/reopen; NOT_TESTED/N/A and owner dispositions retained. Coverage arithmetic, pagination/filtering, history links, project/environment/role/token denials checked. No target traffic. |
+| Interface | PASS | Narrow mocked-API Owner and Viewer browser scenarios: four tabs, overview known/checked counts and actual FAIL evidence, finding detail with failed observation, status decision and fixed reason, RESOLVED absent without eligible recheck, reanalysis preselects endpoint/category, Viewer read-only. Mobile 390 px no document overflow. No real backend E2E. |
+| Types and localization | PASS | Backend/frontend tsc, i18n (1603 EN/RU messages), git diff --check. Static rule titles/descriptions/remediation retain existing backend English text; new status/action/evidence/metric/history UI labels localized. |
+| Prior Stage 0 comprehensive E2E | NOT TESTED | Not repeated or reclassified. No complete Stage 0 audit or regression. |
+
+**Decision:** scoped Dashboard implementation complete on local checkout. No active security executor, AI, MCP addition, dependency, production change, commit, push or deploy. Existing local project work remains preserved.
+
+## Security AI + MCP — targeted acceptance (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Additive scoped-token migration | PASS | 29/29 migrations applied to newly created isolated PostgreSQL, including profile and composite environment association; no working DB migration/seed. |
+| Token, AI context, apply and isolation | PASS | 5/5 focused serial tests (2 new AI/token/plan pure/API, existing passive Core API and Dashboard pure/API), no skips. Synthetic Fastify-inject fixtures exercise the actual shared token authenticator: scoped wts_ only exact context/details GET, denies HEAD/public/general/writes/wrong scope/expired/revoked/removed membership; wtm_ unchanged ordinary and cannot access AI/profile. Owner-only issue/list/revoke, 1–30 days, one-time raw value and stored hash, strict human Owner/Editor plan applies exact rule IDs. Positive schema masks authored unknown path and excludes Check/run/actor identities/out-of-scope details. Fixed ordinary token listing predicate verified; wts_ diagnostic masking added. No live target. |
+| MCP ordinary and Security profiles | PASS | 26/26 MCP tests (8 new incl stdio), no skips. Actual MCP SDK stdio handshake with a synthetic local mock API: context received through restricted profile, exactly two tools, no ordinary tools. Mock tests verify exact GET-only calls, scope/pagination/schema, safe output/remediation, error and credential masking; ordinary registry retains 32. Not a real paid AI-model run or live backend E2E. |
+| AI Assistant interface and plan review | PASS | 3/3 frontend unit; isolated mock-browser Owner/Viewer path, explicit context preview and copy, synthetic token creation/revocation, imported plan unselected by default, human confirm submits only endpoint/rule IDs, offline result display, Viewer no mutation controls; mobile 390 no document overflow. No real token or external provider accessed. |
+| Types and localization | PASS | Backend/frontend/MCP tsc, i18n (1659 EN/RU messages), launcher shell syntax and git diff --check. Keychain instructions use separate service; actual user Keychain was not read/modified. |
+| Prior Stage 0 comprehensive E2E | NOT TESTED | Not repeated, bypassed, or reclassified. No complete Stage 0 regression. |
+
+**Decision:** scoped AI Assistant and read-only MCP implementation complete locally. No embedded model, automatic external communication, active execution, new dependency, production change, commit, push or deploy. A model's analysis quality was not assessed against a real paid model; the structured context, passive-plan contract and restrictions were validated with synthetic data.
+
+## Security MVP Stage 4 — targeted acceptance (2026-12-24, local)
+
+| Scenario | Status | Evidence / limits |
+|---|---|---|
+| Additive configuration migration | PASS | All 30 migrations applied to fresh disposable PostgreSQL; new Owner-only exact cookie-name list defaults empty. Working DB untouched. |
+| Native passive rules and scope | PASS | 12/12 focused backend tests, no skips. 20 rules; synthetic TLS certificate validity at observation time (historical validity), explicit trust and observed protocol, missing/HTTP applicability, session-cookie counts with configured exact names, role/config/revision gate. No raw fields or declared cookie names in observed/AI data. |
+| Receipt time and concurrency fix | PASS | Targeted 4/4 re-run (subset of the backend tests), same-scope concurrent old/new event order, stale/equal replay, invalid future timestamp and later-persisted distinct older run. Internal passive recording serializes under existing scope lock and uses real response receipt timestamp; ordinary and role/config transaction semantics preserved. No new migration. |
+| Passive metadata collection | PASS | 8/8 focused pure backend collector/projector tests; bounded Browser local metadata retrieval, exact matching, UTC/protocol and trust projection, unknown data and receipt-time preservation. No live TLS handshake was exercised; no trust bypass. |
+| MCP | PASS | 27/27 small MCP suite, 20-rule schema, bounded evidence, restricted profile unchanged (two Security tools, ordinary 32). |
+| AI Assistant and locales | PASS | 12/12 frontend unit; isolated Owner mock-browser checks reject cookie=value, save exact name, localized rules, safe context excludes names and tokens, context/template downloads, distinct invalid JSON error, concrete config examples without tokens, 390 px no overflow. All 20 rule titles, descriptions and remediation texts RU/EN. |
+| Practical new passive demo | PASS | Fresh disposable named DB, ordinary mixed HTTP+Browser Check 3/3 steps PASS. Two normalized endpoints linked to Check; exactly two expected fixture GET requests overall. Offline 40 results (20×2): 9 PASS, 5 FAIL, 7 NOT_TESTED, 19 N/A; five synthetic findings. Actual MCP stdio context against the same disposable backend returns only two Security tools and confirms same two endpoints/counts. Synthetic JSON plan imported and fixture-only confirmed; one selected contract-status PASS appended, new result ID verified, no additional target requests. First run had an incomplete-catalog technical assertion; corrected concurrent passive recording/time semantics and final demo passed. Owned temporary processes/data cleaned. Historical targeted fixture evidence; see the current [Security guide](../security-analysis.md). |
+| TypeScript and localization | PASS | Final backend/frontend/MCP tsc, i18n (1751 English/Russian messages), git diff --check. |
+| Live TLS / real model | NOT TESTED | TLS metadata and rules tested on synthetic structured facts; practical demo uses local HTTP, not live TLS. Browser trust unavailable by design; no separate handshake or verification bypass. No configured local model runtime or installed model found on Mac in common locations/processes, so not installed or run. |
+| Prior Stage 0 comprehensive E2E | NOT TESTED | Not repeated, bypassed, or reclassified. No broad repeat of earlier audit or regression. |
+
+**Decision:** scoped passive Security MVP implementation and new synthetic workflow complete locally. This is not a production release/active executor approval. Existing working data and production remain unchanged, no new mandatory services/dependencies, commit, push or deploy. Remaining limitations are documented in the MVP guide and known-limitations.

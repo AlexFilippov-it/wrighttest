@@ -8,6 +8,12 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Release export consumes only verified evidence; ordinary capture defaults are unchanged.
+if (process.argv.includes('--release-v050')) {
+  const result = spawnSync(process.execPath, [path.join(root, 'scripts/validate-release-screenshots.mjs')], { stdio: 'inherit' });
+  process.exit(result.status ?? 1);
+}
+
 const require = createRequire(import.meta.url);
 const { config } = require('dotenv');
 const dotenvExpand = require('dotenv-expand');
@@ -38,7 +44,7 @@ const frontendPort = await findFreePort();
 const password = randomBytes(24).toString('base64url');
 const adminEmail = 'screenshot-demo@example.test';
 const outputDir = path.resolve(process.env.WRIGHTTEST_SCREENSHOT_OUTPUT_DIR || path.join(root, 'docs/release/screenshots'));
-const siteSource = path.resolve(process.env.WRIGHTTEST_SITE_SOURCE || '/Users/alekfilippov/Documents/project/wrighttest.com-source');
+const siteSource = path.resolve(process.env.WRIGHTTEST_SITE_SOURCE || path.join(root, '..', 'wrighttest.com-source'));
 const siteImagesDir = path.join(siteSource, 'public/images/screenshots');
 const reportPath = path.join(outputDir, 'capture-report.json');
 const manifestPath = path.join(root, 'scripts/screenshot-manifest.json');

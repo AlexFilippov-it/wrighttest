@@ -41,13 +41,13 @@ services:
       - "127.0.0.1:${VNC_HOST_PORT:-5900}:5900"
       - "127.0.0.1:${NOVNC_HOST_PORT:-6080}:6080"
     environment:
-      VNC_PORT: ${VNC_PORT:-5900}
-      NOVNC_PORT: ${NOVNC_PORT:-6080}
+      VNC_PORT: 5900
+      NOVNC_PORT: 6080
     volumes:
       - x11_socket:/tmp/.X11-unix
     shm_size: '256mb'
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:${NOVNC_PORT:-6080}/vnc.html >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:6080/vnc.html >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -65,13 +65,14 @@ services:
     ports:
       - "${BACKEND_HOST_PORT:-3000}:3000"
     environment:
-      BACKEND_PORT: ${BACKEND_PORT:-3000}
+      BACKEND_PORT: 3000
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/playwright_testing
       REDIS_HOST: redis
-      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PORT: 6379
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:${FRONTEND_HOST_PORT:-5173}}
-      FRONTEND_INTERNAL_URL: ${FRONTEND_INTERNAL_URL:-http://frontend:80}
+      FRONTEND_INTERNAL_URL: ${DOCKER_FRONTEND_INTERNAL_URL:-http://frontend:80}
+      FRONTEND_DEV_URL: ${FRONTEND_DEV_URL:-http://localhost:5173}
       SCREENSHOTS_DIR: /app/backend/screenshots
       TRACES_DIR: /app/backend/traces
       AUTH_STATES_DIR: /app/backend/auth-states
@@ -80,14 +81,22 @@ services:
       DISPLAY: ":99"
       NOVNC_HOST: novnc
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-24h}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@wrighttest.app}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+      WRIGHTTEST_HTTP_ALLOWED_HOSTS: ${WRIGHTTEST_HTTP_ALLOWED_HOSTS:-}
+      # Optional isolated-browser profile; no Docker socket or privileged runtime controller.
+      WRIGHTTEST_ISOLATED_BROWSER_ENABLED: ${WRIGHTTEST_ISOLATED_BROWSER_ENABLED:-0}
+      WRIGHTTEST_ISOLATED_BROWSER_RUNTIME: compose
+      WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET: ${WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET:-}
       NODE_ENV: production
     volumes:
       - screenshots:/app/backend/screenshots
       - traces:/app/backend/traces
       - auth_states:/app/backend/auth-states
+      - isolated_gateway_control:/run/wt-gateway-control:ro
+      - isolated_browser_control:/run/wt-browser-control:ro
       - x11_socket:/tmp/.X11-unix
     depends_on:
       postgres:
@@ -98,10 +107,72 @@ services:
         condition: service_healthy
     shm_size: '1gb'
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:${BACKEND_PORT:-3000}/health >/dev/null"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/health >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 15
+
+  isolated-browser:
+    profiles: [isolated-browser]
+    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-isolated-browser:${WRIGHTTEST_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/isolated-browser/Dockerfile.compose
+      target: browser
+      args:
+        VERSION: ${WRIGHTTEST_IMAGE_TAG:-local}
+        VCS_REF: ${WRIGHTTEST_VCS_REF:-local}
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./backend/isolated-browser/compose-seccomp.json
+    pids_limit: 192
+    mem_limit: 768m
+    cpus: 1.5
+    shm_size: 256m
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=256m
+    volumes:
+      - isolated_browser_control:/run/wt-browser-control
+      - isolated_proxy_data:/run/wt-proxy:ro
+
+  isolated-gateway:
+    profiles: [isolated-browser]
+    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-isolated-gateway:${WRIGHTTEST_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: backend/isolated-browser/Dockerfile.compose
+      target: gateway
+      args:
+        VERSION: ${WRIGHTTEST_IMAGE_TAG:-local}
+        VCS_REF: ${WRIGHTTEST_VCS_REF:-local}
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    networks: [isolated_egress]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.5
+    dns: [127.0.0.1]
+    sysctls:
+      net.ipv4.ip_forward: '0'
+      net.ipv6.conf.all.disable_ipv6: '1'
+    environment:
+      WT_GATEWAY_SECRET: ${WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET:-}
+      NODE_ENV: production
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
+    volumes:
+      - isolated_gateway_control:/run/wt-gateway-control
+      - isolated_proxy_data:/run/wt-proxy
 
   frontend:
     image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-frontend:${WRIGHTTEST_IMAGE_TAG:-local}
@@ -125,9 +196,19 @@ services:
       backend:
         condition: service_healthy
 
+networks:
+  isolated_egress:
+    driver: bridge
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+
 volumes:
   postgres_data:
   screenshots:
   traces:
   auth_states:
   x11_socket:
+  isolated_browser_control:
+  isolated_gateway_control:
+  isolated_proxy_data:

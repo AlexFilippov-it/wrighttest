@@ -5,7 +5,7 @@ import type { Step } from '../types/step';
 import { exportToSpec } from '../services/exporter';
 import { buildPlaywrightProjectZip } from '../services/project-export';
 import { parsePlaywrightSpec } from '../services/importer';
-import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
+import { getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
 
 const ImportSchema = z.object({
   code: z.string().min(1),
@@ -43,6 +43,7 @@ export async function exportRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { id: string }; Querystring: { envId?: string; useEnvVars?: string } }>(
     '/tests/:id/export',
     async (req, reply) => {
+      if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot export raw Check definitions' });
       const test = await prisma.test.findUnique({
         where: { id: req.params.id }
       });
@@ -86,6 +87,7 @@ export async function exportRoutes(fastify: FastifyInstance) {
   );
 
   const exportProjectHandler = async (req: ExportProjectRequest, reply: FastifyReply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot export raw Check definitions' });
     const payload = {
       envId: req.body?.envId ?? req.query.envId,
       useEnvVars:

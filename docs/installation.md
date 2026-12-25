@@ -20,22 +20,55 @@ The source Compose file builds the backend, frontend and noVNC images from the c
 
 ### Docker Hub images
 
-`docker-compose.hub.yml` pulls the three WrightTest application images instead of building them. Use the same `.env` setup, then run:
+`docker-compose.hub.yml` pulls the three ordinary WrightTest application images instead of building them (the optional isolated Browser profile adds two images). Use the same `.env` setup, then run:
 
 ```bash
 docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d --wait
 ```
 
-Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. The `0.4.0` and `latest` tags are published for backend, frontend and noVNC; the previous `0.3.0` tags remain available. For the current v0.4.0 release, set `WRIGHTTEST_IMAGE_TAG=0.4.0`.
+Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. The v0.4.0 release published backend, frontend and noVNC tags; the previous `0.3.0` tags remain available. Set `WRIGHTTEST_IMAGE_TAG` to the intended verified published version. Use `0.5.0` only after the matching release and image tags are actually published.
 
 ### Windows checkout and shell scripts
 
 The repository includes `.gitattributes` rule `*.sh text eol=lf`. Git therefore checks container shell scripts out with LF line endings even when Windows Git is configured with `core.autocrlf=true`; this prevents `/bin/sh^M` and similar startup errors in Linux containers. This fix is included in PR #8 by contributor `hendricktlv`. If an existing clone already contains CRLF copies, make a backup and re-clone or re-check out the affected scripts after updating the repository before rebuilding.
 
-Database, Redis and VNC/noVNC host ports bind to loopback by default. Keep them off public interfaces; expose only frontend/reverse-proxy entry points. Containers still communicate over the private Compose network.
+Database, Redis and VNC/noVNC host ports bind to loopback by default. Keep them off public interfaces; expose only frontend/reverse-proxy entry points. Containers still communicate over the private Compose network. The VNC server is not independently authenticated by default. Do not expose port 5900 or 6080 publicly, or publish an unauthenticated VNC/noVNC reverse-proxy route; TLS alone does not provide access control. Use a trusted access layer or tunnel for recording.
 
 The backend runs Prisma migrations and seed initialization as part of startup. Do not point a first-time install at an existing database without a verified backup and migration plan.
+
+## Optional isolated Browser profile (v0.5.0 candidate)
+
+**Release requirement:** full native Compose/hosted CI must pass before publishing matching images. This is an opt-in workflow on compatible Docker Engine/Desktop with Compose V2. Locally tested with native ARM64 isolated Browser/gateway images and the ordinary AMD64 application stack under Apple Silicon emulation. This is not full ARM64 application support. Both final AMD64 browser/gateway images built successfully, but AMD64 Chromium under ARM emulation did not meet effective seccomp requirements and correctly refused readiness (sandbox probe exit 1). A separate native Ubuntu 24.04.5 amd64 probe using the exact pinned Playwright base, verified locked packages, release sandbox checker and supplied seccomp profile passed Chromium Layer 1, PID/network namespaces, Seccomp-BPF/TSYNC and renderer verification. This proves native sandbox operation in the tested environment, not the complete final native Compose stack. The separate pre-release probe did not exercise the full native Compose profile; use the actual matching revision’s CI results for full-stack verification. Do not disable sandboxing or change security settings to make it work.
+
+1. Install the ordinary stack using the matching candidate checkout. Preserve existing `.env` values and backup state. Use the supplied `backend/isolated-browser/compose-seccomp.json`; the Compose file references that exact relative path. Docker must support the supplied Linux seccomp/namespace sandbox requirements. No host-side browser build script, Node installation, Docker socket mount, privileged container or additional Linux capabilities is required by this profile.
+2. Generate a separate secret with `openssl rand -hex 32`, then set the following values in `.env` (replace the placeholder with the generated 64 hexadecimal characters):
+
+```dotenv
+WRIGHTTEST_ISOLATED_BROWSER_ENABLED=1
+WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET=<unique 64-character hexadecimal secret>
+```
+
+3. From the repository directory, build and start the opt-in profile:
+
+```bash
+docker compose --profile isolated-browser up -d --build
+docker compose --profile isolated-browser ps
+```
+
+4. Verify backend health and confirm the isolated runtime is ready without disabling security. Sign in, configure an AI provider and approve an explicit Browser Isolation scope in the target project's Security settings as Owner. Use only a permitted primary origin plus necessary read-only dependencies, policy lifetime, request budget and explicit operation approval. See [AI Workspace](ai-workspace.md#3-browser-exploration-and-execution). A running service by itself is not proof of effective Chromium sandboxing; unavailable runtime or invalid approval must fail closed.
+
+Docker Hub installs must use the matching Compose file **and** supplied seccomp file, with matching `WRIGHTTEST_IMAGE_TAG=0.5.0` and all five application image tags verified after publication. The two added images are `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway`; the planned native amd64/arm64 builds remain subject to the native CI gates. The three base published application images are amd64. Use the same `.env` settings, then:
+
+```bash
+docker compose -f docker-compose.hub.yml --profile isolated-browser pull
+docker compose -f docker-compose.hub.yml --profile isolated-browser up -d
+docker compose -f docker-compose.hub.yml --profile isolated-browser ps
+```
+
+To disable the optional runtime, first revoke active scopes and confirm no isolated run is in progress. Stop the optional services using `docker compose --profile isolated-browser stop isolated-browser isolated-gateway` (use the same `-f docker-compose.hub.yml` if applicable). Set `WRIGHTTEST_ISOLATED_BROWSER_ENABLED=0` and start the ordinary stack again to apply the environment change. Keep volumes and application data. Missing isolated runtime must not grant an unisolated external execution path.
+
+The browser container uses `network_mode: none` and private Unix sockets. The separate gateway has dedicated egress only and no database/backend network attachment. The browser does not receive the gateway management socket, provider/database credentials or host Docker socket. Encrypted TLS traffic is not intercepted; the gateway enforces pinned public CONNECT authority, SNI and bounded connections, while the application's separate per-request guard enforces actual HTTP scopes. This topology does not sandbox a compromised trusted gateway or protect against a compromised Docker daemon/kernel. Keep the approved origin policy narrow; no active scanning or arbitrary external authentication is implied.
 
 ## Local development
 

@@ -97,3 +97,103 @@ jobs:
       - name: Stop and remove isolated test stack
         if: always()
         run: docker compose down --volumes --remove-orphans
+
+  isolated-browser-host-preview:
+    name: Isolated Browser host preview (synthetic only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Prepare the pinned local runtime and test fixture image
+        run: |
+          docker pull node:23-alpine
+          backend/isolated-browser/build.sh
+      - name: Validate isolation and fail-closed routing
+        run: |
+          node --test backend/isolated-browser/tls-authority.test.cjs
+          node --import tsx backend/isolated-browser/acceptance.ts
+
+  isolated-browser-compose:
+    name: Isolated Browser Compose (native ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure disposable synthetic-only Compose stack
+        run: |
+          cat > .env <<'ENV'
+          POSTGRES_PASSWORD=ci-only-postgres-password
+          DATABASE_CREDENTIALS_ENCRYPTION_KEY=6c93e24b6c93e24b6c93e24b6c93e24b6c93e24b6c93e24b6c93e24b6c93e24b
+          JWT_SECRET=ci-only-jwt-secret-not-for-production-6c93e24b
+          ADMIN_EMAIL=fixture@example.test
+          ADMIN_PASSWORD=ci-only-password-8d72
+          WRIGHTTEST_IMAGE_NAMESPACE=wrighttest-ci
+          WRIGHTTEST_IMAGE_TAG=isolated-compose-validation
+          WRIGHTTEST_ISOLATED_BROWSER_ENABLED=1
+          ENV
+          printf 'WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+      - name: Build and start native isolated profile
+        run: |
+          for service in isolated-browser isolated-gateway backend frontend novnc; do
+            docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser build "$service"
+          done
+          docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser up -d --wait --wait-timeout 240
+      - name: Verify native sandbox and exact gateway isolation
+        run: |
+          docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser exec -T isolated-browser node -e 'const fs=require("fs"),os=require("os"),assert=require("assert/strict"); assert(Object.values(os.networkInterfaces()).flat().every(x=>x.internal)); assert(!fs.existsSync("/run/wt-gateway-control")); assert(!fs.existsSync("/var/run/docker.sock")); assert(!process.env.DATABASE_URL&&!process.env.REDIS_HOST&&!process.env.WT_GATEWAY_SECRET); console.log("browser network and mounts PASS")'
+          docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser exec -T -e WT_CI_FIXTURE_TEXT=1 backend node < backend/isolated-browser/compose-runtime-acceptance.cjs
+      - name: Verify active lease revocation and fresh state after each service restart
+        run: |
+          set -eu
+          compose() { docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser "$@"; }
+          for service in isolated-gateway isolated-browser; do
+            compose exec -T -e WT_COMPOSE_RESTART_PHASE=before backend node < backend/isolated-browser/compose-restart-acceptance.cjs > /tmp/wt-restart.log 2>&1 &
+            lease_pid=$!
+            for i in $(seq 1 50); do
+              if grep -q '^LEASE_READY' /tmp/wt-restart.log; then break; fi
+              sleep 0.2
+            done
+            grep -q '^LEASE_READY' /tmp/wt-restart.log
+            compose restart "$service"
+            wait "$lease_pid"
+            cat /tmp/wt-restart.log
+            compose exec -T -e WT_COMPOSE_RESTART_PHASE=after backend node < backend/isolated-browser/compose-restart-acceptance.cjs
+            compose exec -T isolated-browser sh -c 'test -z "$(ls -A /tmp)" && test "$(ls -A /run/wt-browser-control)" = control.sock && test "$(ls -A /run/wt-proxy)" = gateway-public.pem'
+          done
+      - name: Reject captured ticket and lease across service restarts
+        run: |
+          set -eu
+          compose() { docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser "$@"; }
+          compose exec -T backend node < backend/isolated-browser/compose-replay-acceptance.cjs > /tmp/wt-replay.log 2>&1 &
+          replay_pid=$!
+          for i in $(seq 1 50); do
+            if grep -q '^BROWSER_REPLAY_READY' /tmp/wt-replay.log; then break; fi
+            sleep 0.2
+          done
+          grep -q '^BROWSER_REPLAY_READY' /tmp/wt-replay.log
+          compose restart isolated-browser
+          for i in $(seq 1 50); do
+            if grep -q '^GATEWAY_REPLAY_READY' /tmp/wt-replay.log; then break; fi
+            sleep 0.2
+          done
+          grep -q '^GATEWAY_REPLAY_READY' /tmp/wt-replay.log
+          compose restart isolated-gateway
+          wait "$replay_pid"
+          cat /tmp/wt-replay.log
+          compose exec -T isolated-browser sh -c 'test -z "$(ls -A /tmp)" && test "$(ls -A /run/wt-browser-control)" = control.sock && test "$(ls -A /run/wt-proxy)" = gateway-public.pem'
+      - name: Remove only isolated validation stack
+        if: always()
+        run: docker compose -p wt-isolated-ci -f docker-compose.yml -f backend/isolated-browser/compose-acceptance.yml --profile isolated-browser down --volumes --remove-orphans

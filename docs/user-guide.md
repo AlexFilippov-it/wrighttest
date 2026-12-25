@@ -18,6 +18,14 @@ Variable resolution follows this precedence: Runtime → Run Input → Test Data
 
 Use Browser, SQL or HTTP capture configuration to save an observed value. Later steps can use it through the same variable syntax. Secret metadata is retained and values are masked in results.
 
+## Shared Blocks
+
+Shared Blocks are versioned, reusable groups of Check steps scoped to a project. Open **Shared Blocks** in the project navigation to create a block, add supported steps, and give it a name and optional description. In a Check, choose **Insert Shared Block** and select the block. The reference appears as one step in the editor; when the Check runs, WrightTest expands the referenced steps in order. Reordering the reference moves the whole block. Nested Shared Blocks are not supported.
+
+The library shows how many unique Checks use each block and, separately, how many times it is inserted. Open the usage list to find affected Checks. Editing a block creates a new version; the version history can restore an earlier version. A block cannot be deleted while any Check references it. Detach a reference in the Check editor to replace it with a copy of its steps; those copied steps no longer follow later block edits.
+
+Shared Blocks are project-scoped. Owners and Editors can create or modify them; Viewers can inspect them. A referenced block must belong to the same project as the Check. The runner records the expanded steps and block group metadata in the run snapshot.
+
 ## SQL Testing
 
 Create a project Database Connection with the least-privilege database account. Select Read Only unless writes are essential. Add an SQL step with named bound parameters; avoid embedding credentials or user-controlled SQL fragments.

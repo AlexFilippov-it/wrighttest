@@ -1,0 +1,121 @@
+{
+  "release": "v0.5.0",
+  "captureMode": "verified-real-ai-evidence",
+  "modelCalls": 0,
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "screenshots": [
+    {
+      "id": "ai-workspace",
+      "title": "AI Workspace",
+      "png": "ai-workspace.png",
+      "webp": "ai-workspace.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "273b14eaffc30d25ad2fe50ac2a075d7e262619e097b54d27df2493c14f40f7a",
+      "webpSha256": "e3dc84b49b7aaf58462a28d729d6f1048a250692a1d992ade7edeb11092d225b",
+      "pngBytes": 140211,
+      "webpBytes": 60834
+    },
+    {
+      "id": "ai-discovery",
+      "title": "Smart Element Discovery",
+      "png": "ai-discovery.png",
+      "webp": "ai-discovery.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "09de3bc3d1f2f6076b52d56f2ed732cb0ea458b13083cfac59ebe7a5cc368a0a",
+      "webpSha256": "ab8bc215c2393b3a70bad3ed3cf2d2419e3bb204c11a3af2beaae355f6a5d72e",
+      "pngBytes": 147296,
+      "webpBytes": 65576
+    },
+    {
+      "id": "ai-execution",
+      "title": "Browser Check Run Results",
+      "png": "ai-execution.png",
+      "webp": "ai-execution.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "d4ae18bd62add229414da36c0a66968d22a6f7678ed58fa2a5becb387acca645",
+      "webpSha256": "9208a2c884da70b5e033ba755b5c86084a7dbbf8e9ff9a38438e48fd3a55eba3",
+      "pngBytes": 115306,
+      "webpBytes": 48292
+    },
+    {
+      "id": "ai-full-workflow",
+      "title": "Browser, API and SQL Suite",
+      "png": "ai-full-workflow.png",
+      "webp": "ai-full-workflow.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "b49b57a8e3c76675b028b6a0f059a85ac9f35ea407ed294d66544df41e61a548",
+      "webpSha256": "87aa975a51fc8e9ba6859c053acbfa4d435e51f5b86fa36a42b15c4caae6891a",
+      "pngBytes": 116176,
+      "webpBytes": 45800
+    },
+    {
+      "id": "ai-self-healing",
+      "title": "Smart Self-Healing",
+      "png": "ai-self-healing.png",
+      "webp": "ai-self-healing.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "3d9cf83e5e9c48fb30cabf6f09f13f65f42efcaa98821f6b2685270272fe5116",
+      "webpSha256": "343407f182d320b7095be0000ecff7ac1d8f45ac356e523e10ed9897702c0d88",
+      "pngBytes": 149543,
+      "webpBytes": 74310
+    },
+    {
+      "id": "security-overview",
+      "title": "Passive Security Overview",
+      "png": "security-overview.png",
+      "webp": "security-overview.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "aa5a4c8fe8b836fb937b1fb4b8009d2c8097272b332d058b44cc2992cff0360d",
+      "webpSha256": "a34f4c7fd850927be442f5d3d34ac741677ea354535a53d295e203c556caaa8a",
+      "pngBytes": 135978,
+      "webpBytes": 70072
+    },
+    {
+      "id": "security-endpoints",
+      "title": "Observed Endpoint Catalog",
+      "png": "security-endpoints.png",
+      "webp": "security-endpoints.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "822fb4d01cc736c4f0c946c4532c924cce5ec6c895209088cc8aabec163e4458",
+      "webpSha256": "d312e3f0e0379f4adbb6f6fb1a709a8ad5df89d804e85b404e7a038110ae7d5b",
+      "pngBytes": 132309,
+      "webpBytes": 55434
+    },
+    {
+      "id": "security-ai-analysis",
+      "title": "Passive Security AI Analysis",
+      "png": "security-ai-analysis.png",
+      "webp": "security-ai-analysis.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "1fd616374d1dcd8a069922f5e56ca73f35077981197e7046b50aee076e825657",
+      "webpSha256": "4c739098025875f53ab489853bac48d5ac87b1bb6211f85495a0ecac85745aac",
+      "pngBytes": 171511,
+      "webpBytes": 81434
+    },
+    {
+      "id": "ai-providers",
+      "title": "AI Providers",
+      "png": "ai-providers.png",
+      "webp": "ai-providers.webp",
+      "width": 1440,
+      "height": 900,
+      "pngSha256": "50ad09dd8cfb8ca769de9b991c84dc741729372b476a4b45488e8d3973bb5b91",
+      "webpSha256": "e345849dcdb929d3c509a45374cfc1229889b5eb2598c23ce1458bbec9332814",
+      "pngBytes": 92641,
+      "webpBytes": 41146
+    }
+  ],
+  "skipped": [],
+  "failed": []
+}

@@ -4,6 +4,7 @@ import prisma from '../prisma';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { DATA_DRIVEN_CASE_REQUIRED_ERROR, hasTestDataCases } from '../utils/test-data';
 import { isWebhookSecretConfigured, verifyWebhookSignature } from '../services/webhook-security';
+import { isProjectEnvironment } from '../utils/project-access';
 
 const WebhookPayloadSchema = z.object({
   testId: z.string().optional(),
@@ -36,7 +37,12 @@ export async function webhookRoutes(fastify: FastifyInstance) {
 
     if (testId) {
       const test = await prisma.test.findUnique({ where: { id: testId } });
-      if (!test) return reply.status(404).send({ error: 'Test not found' });
+      if (!test || (projectId !== undefined && test.projectId !== projectId)) {
+        return reply.status(404).send({ error: 'Test not found' });
+      }
+      if (!(await isProjectEnvironment(test.projectId, environmentId))) {
+        return reply.status(404).send({ error: 'Environment not found' });
+      }
 
       if (hasTestDataCases(test.testData)) {
         const run = await prisma.testRun.create({
@@ -59,6 +65,9 @@ export async function webhookRoutes(fastify: FastifyInstance) {
       await enqueueTestRun({ id: run.id, testId, environmentId });
       jobs.push({ testRunId: run.id, testId });
     } else if (projectId) {
+      if (!(await isProjectEnvironment(projectId, environmentId))) {
+        return reply.status(404).send({ error: 'Environment not found' });
+      }
       const tests = await prisma.test.findMany({ where: { projectId } });
       if (tests.length === 0) {
         return reply.status(404).send({ error: 'No tests found for project' });

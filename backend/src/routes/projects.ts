@@ -1,17 +1,20 @@
-import { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import prisma from '../prisma';
 import { CreateProjectSchema, UpdateProjectSchema } from '../schemas/project.schema';
-import type { ProjectRole, RunStatus } from '@prisma/client';
+import { Prisma, type ProjectMember, type ProjectRole, type RunStatus } from '@prisma/client';
 import {
   getAuthUser,
   getProjectAccessStatusCode,
   getProjectOwnersCount,
   isProtectedAdminEmail,
+  isApiTokenRequest,
   requireProjectRole,
 } from '../utils/project-access';
 import { deleteAuthStateArtifact } from '../services/auth-state';
+
+import { needsReadOnlyDefinitions, readOnlyCheck } from '../utils/read-only-check';
 
 type ProjectListItem = {
   id: string;
@@ -51,6 +54,42 @@ const ProjectMemberUpdateSchema = z.object({
   role: z.enum(['OWNER', 'EDITOR', 'VIEWER'])
 });
 
+function membershipError(statusCode: number, message: string) {
+  return Object.assign(new Error(message), { statusCode });
+}
+
+async function changeMembership<T>(
+  projectId: string,
+  actorId: string,
+  work: (tx: Prisma.TransactionClient) => Promise<T>
+) {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await requireProjectRole(projectId, actorId, PROJECT_OWNER_ROLES, tx);
+      return work(tx);
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+      throw membershipError(409, 'Project membership changed concurrently. Please retry.');
+    }
+    throw error;
+  }
+}
+
+async function requireRemainingOwner(tx: Prisma.TransactionClient, member: Pick<ProjectMember, 'projectId' | 'role' | 'status' | 'userId'>) {
+  if (member.role === 'OWNER' && member.status === 'ACTIVE' && member.userId &&
+      await getProjectOwnersCount(member.projectId, tx) <= 1) {
+    throw membershipError(400, 'Project must have at least one owner');
+  }
+}
+
+function sendMembershipError(reply: FastifyReply, error: unknown) {
+  const status = getProjectAccessStatusCode(error);
+  return reply.status(status).send({
+    error: status < 500 && error instanceof Error ? error.message : 'Project membership change failed'
+  });
+}
+
 function serializeProjectMember(member: {
   id: string;
   projectId: string;
@@ -83,6 +122,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
       select: {
         id: true,
         name: true,
+        description: true,
         createdAt: true,
         updatedAt: true,
         members: {
@@ -191,6 +231,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
       return {
         id: project.id,
         name: project.name,
+        description: project.description,
         createdAt: project.createdAt,
         updatedAt: project.updatedAt,
         currentUserRole: project.members[0]?.role ?? null,
@@ -378,7 +419,9 @@ export async function projectRoutes(fastify: FastifyInstance) {
         flakyChecks
       },
       tests: project.tests.map((test) => {
-        const latestRun = test.runs[0] ?? null;
+        const restricted = needsReadOnlyDefinitions(req, access.member.role);
+        const runs = restricted ? test.runs.map((run) => ({ ...run, error: null })) : test.runs;
+        const latestRun = runs[0] ?? null;
         const mergedSchedules = new Map<string, { id: string; name: string; cron: string; enabled: boolean }>();
         for (const schedule of test.schedules) {
           mergedSchedules.set(schedule.id, schedule);
@@ -387,7 +430,8 @@ export async function projectRoutes(fastify: FastifyInstance) {
           mergedSchedules.set(schedule.id, schedule);
         }
         return {
-          ...test,
+          ...(restricted ? readOnlyCheck(test) : test),
+          runs,
           runCount: test._count.runs,
           lastRunAt: latestRun?.startedAt ?? null,
           lastRunStatus: latestRun?.status ?? null,
@@ -523,154 +567,94 @@ export async function projectRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post<{ Params: { id: string } }>('/projects/:id/members', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage project membership' });
     const { userId } = getAuthUser(req);
-    try {
-      await requireProjectRole(req.params.id, userId, PROJECT_OWNER_ROLES);
-    } catch (error) {
-      return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
-    }
-
     const result = ProjectMemberCreateSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: result.error.flatten() });
     }
 
-    const project = await prisma.project.findUnique({
-      where: { id: req.params.id },
-      select: { id: true }
-    });
-
-    if (!project) return reply.status(404).send({ error: 'Project not found' });
-
-    if (isProtectedAdminEmail(result.data.email) && result.data.role !== 'OWNER') {
-      return reply.status(400).send({ error: 'This admin member must be added as an owner' });
-    }
-
-    const memberResult = await prisma.$transaction(async (tx) => {
-      const existingUser = await tx.user.findUnique({
-        where: { email: result.data.email },
-        select: { id: true }
-      });
-
-      const password = result.data.password?.trim();
-      if (!existingUser && !password) {
-        return { error: 'Password is required when creating a new user' as const };
-      }
-
-      const user = existingUser
-        ? { id: existingUser.id }
-        : await tx.user.upsert({
-          where: { email: result.data.email },
-          create: {
-            email: result.data.email,
-            passwordHash: await bcrypt.hash(password ?? '', 12)
-          },
-          update: {},
-          select: {
-            id: true
-          }
-        });
-
-      return tx.projectMember.upsert({
-        where: {
-          projectId_email: {
-            projectId: project.id,
-            email: result.data.email
-          }
-        },
-        update: {
-          userId: user.id,
-          role: result.data.role,
-          status: 'ACTIVE'
-        },
-        create: {
-          projectId: project.id,
-          email: result.data.email,
-          userId: user.id,
-          role: result.data.role,
-          status: 'ACTIVE'
+    const projectId = req.params.id;
+    const { email, role } = result.data;
+    const key = { projectId_email: { projectId, email } };
+    try {
+      const member = await changeMembership(projectId, userId, async (tx) => {
+        if (isProtectedAdminEmail(email) && role !== 'OWNER') {
+          throw membershipError(400, 'This admin member must be added as an owner');
         }
+        const current = await tx.projectMember.findUnique({ where: key });
+        if (current && role !== 'OWNER') await requireRemainingOwner(tx, current);
+
+        const existingUser = await tx.user.findUnique({ where: { email }, select: { id: true } });
+        const password = result.data.password?.trim();
+        if (!existingUser && isProtectedAdminEmail(email)) {
+          throw membershipError(403, 'A reserved system administrator must be provisioned by the administrator setup');
+        }
+        if (!existingUser && !password) {
+          throw membershipError(400, 'Password is required when creating a new user');
+        }
+        const user = existingUser ?? await tx.user.upsert({
+          where: { email },
+          create: { email, passwordHash: await bcrypt.hash(password!, 12) },
+          update: {},
+          select: { id: true }
+        });
+        return tx.projectMember.upsert({
+          where: key,
+          update: { userId: user.id, role, status: 'ACTIVE' },
+          create: { projectId, email, userId: user.id, role, status: 'ACTIVE' }
+        });
       });
-    });
-
-    if ('error' in memberResult) {
-      return reply.status(400).send({ error: memberResult.error });
+      return reply.status(201).send(serializeProjectMember(member));
+    } catch (error) {
+      return sendMembershipError(reply, error);
     }
-
-    return reply.status(201).send(serializeProjectMember(memberResult));
   });
 
   fastify.patch<{ Params: { id: string; memberId: string } }>('/projects/:id/members/:memberId', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage project membership' });
     const { userId } = getAuthUser(req);
-    try {
-      await requireProjectRole(req.params.id, userId, PROJECT_OWNER_ROLES);
-    } catch (error) {
-      return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
-    }
-
     const result = ProjectMemberUpdateSchema.safeParse(req.body);
     if (!result.success) {
       return reply.status(400).send({ error: result.error.flatten() });
     }
 
-    const member = await prisma.projectMember.findFirst({
-      where: {
-        id: req.params.memberId,
-        projectId: req.params.id
-      }
-    });
-
-    if (!member) return reply.status(404).send({ error: 'Member not found' });
-    if (isProtectedAdminEmail(member.email) && result.data.role !== 'OWNER') {
-      return reply.status(400).send({ error: 'This admin member must stay an owner' });
+    try {
+      const updated = await changeMembership(req.params.id, userId, async (tx) => {
+        const member = await tx.projectMember.findFirst({
+          where: { id: req.params.memberId, projectId: req.params.id }
+        });
+        if (!member) throw membershipError(404, 'Member not found');
+        if (isProtectedAdminEmail(member.email) && result.data.role !== 'OWNER') {
+          throw membershipError(400, 'This admin member must stay an owner');
+        }
+        if (result.data.role !== 'OWNER') await requireRemainingOwner(tx, member);
+        return tx.projectMember.update({ where: { id: member.id }, data: { role: result.data.role } });
+      });
+      return serializeProjectMember(updated);
+    } catch (error) {
+      return sendMembershipError(reply, error);
     }
-
-    const ownerCount = await getProjectOwnersCount(req.params.id);
-    if (member.role === 'OWNER' && result.data.role !== 'OWNER' && ownerCount <= 1) {
-      return reply.status(400).send({ error: 'Project must have at least one owner' });
-    }
-
-    const updated = await prisma.projectMember.update({
-      where: { id: member.id },
-      data: {
-        role: result.data.role
-      }
-    });
-
-    return serializeProjectMember(updated);
   });
 
   fastify.delete<{ Params: { id: string; memberId: string } }>('/projects/:id/members/:memberId', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage project membership' });
     const { userId } = getAuthUser(req);
     try {
-      await requireProjectRole(req.params.id, userId, PROJECT_OWNER_ROLES);
+      await changeMembership(req.params.id, userId, async (tx) => {
+        const member = await tx.projectMember.findFirst({
+          where: { id: req.params.memberId, projectId: req.params.id }
+        });
+        if (!member) throw membershipError(404, 'Member not found');
+        if (isProtectedAdminEmail(member.email)) {
+          throw membershipError(400, 'This admin member cannot be removed');
+        }
+        await requireRemainingOwner(tx, member);
+        await tx.projectMember.delete({ where: { id: member.id } });
+      });
+      return reply.status(204).send();
     } catch (error) {
-      return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
+      return sendMembershipError(reply, error);
     }
-
-    const member = await prisma.projectMember.findFirst({
-      where: {
-        id: req.params.memberId,
-        projectId: req.params.id
-      }
-    });
-
-    if (!member) return reply.status(404).send({ error: 'Member not found' });
-    if (isProtectedAdminEmail(member.email)) {
-      return reply.status(400).send({ error: 'This admin member cannot be removed' });
-    }
-
-    const ownerCount = await getProjectOwnersCount(req.params.id);
-    if (member.role === 'OWNER' && ownerCount <= 1) {
-      return reply.status(400).send({ error: 'Project must have at least one owner' });
-    }
-
-    await prisma.projectMember.delete({
-      where: {
-        id: member.id
-      }
-    });
-
-    return reply.status(204).send();
   });
 }

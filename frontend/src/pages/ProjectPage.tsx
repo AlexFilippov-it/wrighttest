@@ -1158,6 +1158,7 @@ export default function ProjectPage() {
   };
 
   const openScheduleEdit = (schedule: Schedule) => {
+    if(schedule.workspaceControlled){message.info(t('aiWorkspace.scheduleControlled'));return;}
     if (!canManageSchedules) {
       message.info(t('common.readOnly'));
       return;
@@ -1244,6 +1245,7 @@ export default function ProjectPage() {
   };
 
   const runScheduleNow = async (schedule: Schedule) => {
+    if(schedule.workspaceControlled){message.info(t('aiWorkspace.scheduleControlled'));return;}
     if (!canManageSchedules) {
       message.info(t('common.readOnly'));
       return;
@@ -1265,6 +1267,7 @@ export default function ProjectPage() {
   };
 
   const toggleSchedule = async (schedule: Schedule) => {
+    if(schedule.workspaceControlled){message.info(t('aiWorkspace.scheduleControlled'));return;}
     if (!canManageSchedules) {
       message.info(t('common.readOnly'));
       return;
@@ -2381,7 +2384,7 @@ export default function ProjectPage() {
                             <Button size="small" onClick={() => navigate(`/schedules/${row.id}/history`)}>
                               {t('project.history')}
                             </Button>
-                            {canManageSchedules ? (
+                            {row.workspaceControlled ? <Tag>{t('aiWorkspace.scheduleControlled')}</Tag> : canManageSchedules ? (
                               <>
                                 <Button size="small" onClick={() => void runScheduleNow(row)}>
                                   {t('project.runNow')}

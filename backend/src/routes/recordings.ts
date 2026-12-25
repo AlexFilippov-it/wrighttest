@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
 import { interpolate } from '../utils/interpolate';
-import { getRecordingStatus, startRecording, stopRecording } from '../services/recorder';
+import { getRecordingStatus, RecorderBusyError, startRecording, stopRecording } from '../services/recorder';
 import { resolveAuthStateForExecution } from '../services/auth-state';
 import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
 
@@ -14,7 +14,13 @@ const StartSchema = z.object({
   useProjectAuthentication: z.boolean().default(false)
 });
 
-export async function recordingRoutes(fastify: FastifyInstance) {
+type RecorderServices = { getRecordingStatus: typeof getRecordingStatus; startRecording: typeof startRecording; stopRecording: typeof stopRecording };
+const recorderServices: RecorderServices = { getRecordingStatus, startRecording, stopRecording };
+
+export async function recordingRoutes(
+  fastify: FastifyInstance,
+  { recorder = recorderServices }: { recorder?: RecorderServices } = {}
+) {
   fastify.post('/recordings/start', async (req, reply) => {
     const result = StartSchema.safeParse(req.body);
     if (!result.success) {
@@ -59,7 +65,7 @@ export async function recordingRoutes(fastify: FastifyInstance) {
         environmentId: result.data.environmentId,
         useProjectAuthentication: result.data.useProjectAuthentication
       });
-      const sessionId = await startRecording(
+      const sessionId = await recorder.startRecording(
         resolvedUrl,
         result.data.device,
         result.data.projectId,
@@ -67,17 +73,16 @@ export async function recordingRoutes(fastify: FastifyInstance) {
         storageState
       );
       return reply.status(201).send({ sessionId, status: 'active' });
-    } catch (err) {
-      return reply.status(500).send({
-        error: err instanceof Error ? err.message : 'Failed to start recording'
-      });
+    } catch (error) {
+      if (error instanceof RecorderBusyError) return reply.status(409).send({ error: error.message });
+      return reply.status(500).send({ error: 'Failed to start recording' });
     }
   });
 
   fastify.post<{ Params: { id: string } }>('/recordings/:id/stop', async (req, reply) => {
     const { userId } = getAuthUser(req);
-    const status = getRecordingStatus(req.params.id);
-    if (!status) return reply.status(404).send({ error: 'Session not found' });
+    const status = recorder.getRecordingStatus(req.params.id);
+    if (!status || status.userId !== userId) return reply.status(404).send({ error: 'Session not found' });
 
     try {
       await requireProjectRole(status.projectId, userId, ['OWNER', 'EDITOR']);
@@ -86,25 +91,22 @@ export async function recordingRoutes(fastify: FastifyInstance) {
     }
 
     try {
-      const steps = await stopRecording(req.params.id);
+      const steps = await recorder.stopRecording(req.params.id);
       return { steps };
-    } catch (err) {
-      return reply.status(404).send({
-        error: err instanceof Error ? err.message : 'Session not found'
-      });
+    } catch {
+      return reply.status(404).send({ error: 'Session not found' });
     }
   });
 
   fastify.get<{ Params: { id: string } }>('/recordings/:id', async (req, reply) => {
-    const status = getRecordingStatus(req.params.id);
-    if (!status) return reply.status(404).send({ error: 'Session not found' });
-
     const { userId } = getAuthUser(req);
+    const status = recorder.getRecordingStatus(req.params.id);
+    if (!status || status.userId !== userId) return reply.status(404).send({ error: 'Session not found' });
     try {
       await requireProjectRole(status.projectId, userId, ['OWNER', 'EDITOR']);
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
-    return status;
+    return { id: status.id, status: status.status };
   });
 }

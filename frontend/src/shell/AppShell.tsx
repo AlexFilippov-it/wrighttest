@@ -8,6 +8,7 @@ import {
   MenuOutlined,
   PlayCircleOutlined,
   RightOutlined,
+  RobotOutlined,
   TranslationOutlined
 } from '@ant-design/icons';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
@@ -184,8 +185,9 @@ export default function AppShell() {
             <NavigationGroup compact={compact} title={t('nav.workspace')}>
               <ShellNavLink compact={compact} to="/dashboard" label={t('nav.dashboard')} icon={<DashboardOutlined />} end onNavigate={() => setDrawerOpen(false)} />
               <ShellNavLink compact={compact} to="/runs" label={t('nav.allRuns')} icon={<PlayCircleOutlined />} end onNavigate={() => setDrawerOpen(false)} />
+              <ShellNavLink compact={compact} to="/ai-workspace" label={t('aiWorkspace.title')} icon={<RobotOutlined />} end onNavigate={() => setDrawerOpen(false)} />
             </NavigationGroup>
-            {isSystemAdmin ? <NavigationGroup compact={compact} title={t('nav.system')}><ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} /></NavigationGroup> : null}
+            {isSystemAdmin ? <NavigationGroup compact={compact} title={t('nav.system')}><ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} /><ShellNavLink compact={compact} to="/instance/ai-providers" label={t('aiProvider.title')} icon={<RobotOutlined />} end onNavigate={() => setDrawerOpen(false)} /></NavigationGroup> : null}
           </nav>
         </>
       ) : (
@@ -194,9 +196,10 @@ export default function AppShell() {
             <ShellNavLink compact={compact} to="/dashboard" label={t('nav.dashboard')} icon={<DashboardOutlined />} end onNavigate={() => setDrawerOpen(false)} />
             <ShellNavLink compact={compact} to="/projects" label={t('nav.projects')} icon={<FolderOpenOutlined />} end onNavigate={() => setDrawerOpen(false)} />
             <ShellNavLink compact={compact} to="/runs" label={t('nav.allRuns')} icon={<PlayCircleOutlined />} end onNavigate={() => setDrawerOpen(false)} />
+              <ShellNavLink compact={compact} to="/ai-workspace" label={t('aiWorkspace.title')} icon={<RobotOutlined />} end onNavigate={() => setDrawerOpen(false)} />
           </nav>
           {projectOptions.length > 0 ? renderProjectSwitcher(compact) : null}
-          {isSystemAdmin ? <NavigationGroup compact={compact} title={t('nav.system')}><ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} /></NavigationGroup> : null}
+          {isSystemAdmin ? <NavigationGroup compact={compact} title={t('nav.system')}><ShellNavLink compact={compact} to="/instance/language" label={t('nav.language')} icon={<TranslationOutlined />} end onNavigate={() => setDrawerOpen(false)} /><ShellNavLink compact={compact} to="/instance/ai-providers" label={t('aiProvider.title')} icon={<RobotOutlined />} end onNavigate={() => setDrawerOpen(false)} /></NavigationGroup> : null}
         </>
       )}
 

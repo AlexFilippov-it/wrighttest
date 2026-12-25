@@ -1,9 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { jsonBody, redactStrings, WrightTestApi } from './api.js';
+import { safeDiagnosticText, sanitizeToolOutput } from './output-privacy.js';
 
 const StepSchema = z.object({
-  action: z.enum(['goto', 'click', 'fill', 'press', 'keyboardPress', 'selectOption', 'assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount', 'waitForSelector', 'executeSql', 'assertDatabaseResult', 'generateData', 'captureValue', 'httpRequest']),
+  action: z.enum(['goto', 'click', 'fill', 'press', 'keyboardPress', 'selectOption', 'assertVisible', 'assertHidden', 'assertText', 'assertValue', 'assertURL', 'assertTitle', 'assertChecked', 'assertCount', 'waitForSelector', 'executeSql', 'assertDatabaseResult', 'generateData', 'captureValue', 'httpRequest', 'sharedBlockRef']),
+  sharedBlockId: z.string().min(1).optional(),
   generator: z.enum(['username', 'email', 'password', 'uuid', 'string', 'number', 'boolean', 'date', 'timestamp', 'pattern']).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
   saveAs: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
@@ -86,6 +88,9 @@ type RunPayload = {
   currentStep?: number | null;
   totalSteps?: number | null;
   screenshots?: unknown;
+  screenshotCount?: unknown;
+  artifactStatus?: unknown;
+  quarantinedArtifactCount?: unknown;
   stepResults?: unknown;
   trace?: { available?: boolean; reason?: string; downloadUrl?: string; viewerUrl?: string };
   environment?: { variables?: unknown } | null;
@@ -97,15 +102,16 @@ const READ_ROLES = 'Owner, Editor, or Viewer';
 const WRITE_ROLES = 'Owner or Editor';
 
 function result(value: unknown) {
-  const safeValue = value && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : { result: value };
-  return { content: [{ type: 'text' as const, text: jsonBody(value) }], structuredContent: safeValue };
+  const sanitized = sanitizeToolOutput(value);
+  const safeValue = sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)
+    ? sanitized as Record<string, unknown>
+    : { result: sanitized };
+  return { content: [{ type: 'text' as const, text: jsonBody(sanitized) }], structuredContent: safeValue };
 }
 
 function fail(error: unknown) {
   const message = error instanceof Error ? error.message : 'WrightTest operation failed';
-  return { content: [{ type: 'text' as const, text: message }], isError: true };
+  return { content: [{ type: 'text' as const, text: safeDiagnosticText(message) }], isError: true };
 }
 
 function projectView(project: ProjectSummary) {
@@ -135,7 +141,7 @@ function checkView(check: Record<string, unknown>) {
   };
 }
 
-async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
+function safeRunPayload(run: RunPayload) {
   const environmentVariables = run.environment?.variables;
   const dataCaseVariables = run.dataCaseVariables;
   const secretName = /(pass(word)?|secret|token|api[_-]?key|authorization|auth[_-]?code|verification[_-]?code|otp|cookie|credential|private[_-]?key)/i;
@@ -238,19 +244,22 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
         secretName.test(name) ? '••••••' : value
       ]))
     : undefined;
-  const screenshots = !hasGeneratedSecrets && !captureArtifactsOmitted && Array.isArray(run.screenshots)
-    ? run.screenshots.filter((url): url is string => typeof url === 'string' && url.startsWith('/api/artifacts?ticket='))
-      .map((url, index) => ({ name: `Screenshot ${index + 1}`, url: api.absoluteUrl(url) }))
-    : [];
+  const artifactsRestricted = hasGeneratedSecrets || captureArtifactsOmitted;
+  const screenshotCount = artifactsRestricted ? 0
+    : typeof run.screenshotCount === 'number' && Number.isSafeInteger(run.screenshotCount) && run.screenshotCount >= 0
+      ? run.screenshotCount
+      : Array.isArray(run.screenshots) ? run.screenshots.length : 0;
+  const artifactStatus = artifactsRestricted ? 'restricted'
+    : run.artifactStatus === 'available' || run.artifactStatus === 'quarantined' || run.artifactStatus === 'restricted' || run.artifactStatus === 'none'
+      ? run.artifactStatus : undefined;
+  const quarantinedArtifactCount = artifactStatus === 'quarantined' &&
+    typeof run.quarantinedArtifactCount === 'number' && Number.isSafeInteger(run.quarantinedArtifactCount) &&
+    run.quarantinedArtifactCount >= 0 ? run.quarantinedArtifactCount : undefined;
   const trace = hasGeneratedSecrets || captureArtifactsOmitted
-    ? { available: false, reason: captureArtifactsOmitted ? 'Trace links are omitted for runs that may capture secret values.' : 'Trace links are omitted for runs containing generated secrets.' }
+    ? { available: false, reason: 'Artifacts are omitted for runs that may contain secret values.' }
     : run.trace?.available
-    ? {
-        available: true,
-        downloadUrl: run.trace.downloadUrl ? api.absoluteUrl(run.trace.downloadUrl) : undefined,
-        viewerUrl: run.trace.viewerUrl ? api.absoluteUrl(run.trace.viewerUrl) : undefined
-      }
-    : { available: false, reason: run.trace?.reason };
+      ? { available: true, reason: 'Open this run in the WrightTest app to access its trace.' }
+      : { available: false, reason: run.trace?.reason };
 
   return redactStrings({
     id: run.id,
@@ -264,9 +273,11 @@ async function safeRunPayload(api: WrightTestApi, run: RunPayload) {
     dataCaseName: run.dataCaseName,
     dataCaseVariables: safeDataCaseVariables,
     stepResults,
-    screenshots,
+    screenshotCount,
+    artifactStatus,
+    quarantinedArtifactCount,
     trace,
-    ...(hasGeneratedSecrets || captureArtifactsOmitted ? { artifactsOmittedForSafety: true } : {})
+    ...(artifactsRestricted ? { artifactsOmittedForSafety: true } : {})
   }, secrets);
 }
 
@@ -343,7 +354,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('update_project_variable', {
-    description: `Update variable metadata/value. Existing secrets are never returned; only Owners can change secret values. Requires ${WRITE_ROLES}.`,
+    description: `Update a non-secret variable. Secret variables can be changed only by Owners signed in to the WrightTest app. Requires ${WRITE_ROLES}.`,
     inputSchema: {
       variableId: z.string().min(1),
       name: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
@@ -356,7 +367,7 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   });
 
   server.registerTool('delete_project_variable', {
-    description: `Delete a project variable. Only Owners can delete secret variables. Requires ${WRITE_ROLES}.`,
+    description: `Delete a non-secret project variable. Secret variables must be deleted from the WrightTest app. Requires ${WRITE_ROLES}.`,
     inputSchema: { variableId: z.string().min(1) }
   }, async ({ variableId }) => {
     try { await api.request(`/variables/${encodeURIComponent(variableId)}`, { method: 'DELETE' }); return result({ deleted: true, variableId }); }
@@ -484,16 +495,16 @@ export function registerWrightTestTools(server: McpServer, api: WrightTestApi) {
   }, async ({ runId }) => {
     try {
       const run = await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`);
-      const safeRun = await safeRunPayload(api, run);
+      const safeRun = safeRunPayload(run);
       return result({ id: safeRun.id, status: safeRun.status, startedAt: safeRun.startedAt, finishedAt: safeRun.finishedAt, durationMs: safeRun.durationMs, currentStep: safeRun.currentStep, totalSteps: safeRun.totalSteps, error: safeRun.error });
     } catch (error) { return fail(error); }
   });
 
   server.registerTool('get_run_results', {
-    description: `Get completed or in-progress step results and safe artifact links. Environment and authentication secrets are never included. Requires ${READ_ROLES}.`,
+    description: `Get completed or in-progress step results and artifact availability, including archive status. Open verified artifacts from the WrightTest app; links, environment secrets and authentication state are not returned. Requires ${READ_ROLES}.`,
     inputSchema: { runId: z.string().min(1) }
   }, async ({ runId }) => {
-    try { return result(await safeRunPayload(api, await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }
+    try { return result(safeRunPayload(await api.request<RunPayload>(`/runs/${encodeURIComponent(runId)}`))); }
     catch (error) { return fail(error); }
   });
 }

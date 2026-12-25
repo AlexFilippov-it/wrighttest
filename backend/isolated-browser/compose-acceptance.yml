@@ -1,0 +1,53 @@
+# CI-only disposable fixtures. Never use this overlay for real deployment.
+services:
+  backend:
+    environment:
+      NODE_ENV: test
+      WT_COMPOSE_TEST_ORIGINS: http://10.253.235.11:8080,http://10.253.235.12:8080
+    ports: !override ["127.0.0.1:55320:3000"]
+  frontend:
+    ports: !override ["127.0.0.1:55321:80"]
+  novnc:
+    ports: !override ["127.0.0.1:55322:5900", "127.0.0.1:55323:6080"]
+  postgres:
+    ports: !override ["127.0.0.1:55324:5432"]
+  redis:
+    ports: !override ["127.0.0.1:55325:6379"]
+  isolated-gateway:
+    environment:
+      NODE_ENV: test
+      WT_COMPOSE_TEST_ORIGINS: http://10.253.235.11:8080,http://10.253.235.12:8080
+  fixture-a:
+    profiles: [isolated-browser]
+    image: node:20-alpine
+    user: "1000:1000"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      isolated_egress:
+        ipv4_address: 10.253.235.11
+    command: ["node", "-e", "require('node:http').createServer((q,s)=>{s.writeHead(200,{'Content-Type':'text/html','Connection':'close'});s.end('<main><h1>Fixture A</h1></main>')}).listen(8080,'0.0.0.0')"]
+  fixture-b:
+    profiles: [isolated-browser]
+    image: node:20-alpine
+    user: "1000:1000"
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      isolated_egress:
+        ipv4_address: 10.253.235.12
+    command: ["node", "-e", "require('node:http').createServer((q,s)=>{s.writeHead(200,{'Content-Type':'text/html','Connection':'close'});s.end('<main><h1>Fixture B</h1></main>')}).listen(8080,'0.0.0.0')"]
+networks:
+  isolated_egress:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+      com.docker.network.bridge.enable_icc: "true"
+    ipam:
+      config:
+        - subnet: 10.253.235.0/24
+    labels:
+      io.wrighttest.isolated-fixture: "1"

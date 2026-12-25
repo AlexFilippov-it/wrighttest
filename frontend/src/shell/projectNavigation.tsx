@@ -4,11 +4,13 @@ import {
   CodeOutlined,
   DatabaseOutlined,
   CalendarOutlined,
+  BlockOutlined,
   CheckSquareOutlined,
   DashboardOutlined,
   KeyOutlined,
   PlayCircleOutlined,
   SettingOutlined,
+  SafetyCertificateOutlined,
   TeamOutlined,
   UnorderedListOutlined,
   WalletOutlined
@@ -23,6 +25,7 @@ export type ProjectNavigationItem = {
 export const projectMainNavigation: ProjectNavigationItem[] = [
   { key: 'overview', icon: <DashboardOutlined /> },
   { key: 'checks', icon: <CheckSquareOutlined /> },
+  { key: 'shared-blocks', icon: <BlockOutlined /> },
   { key: 'suites', icon: <UnorderedListOutlined /> },
   { key: 'runs', icon: <PlayCircleOutlined /> },
   { key: 'schedules', icon: <CalendarOutlined /> }
@@ -33,6 +36,7 @@ export const projectConfigurationNavigation: ProjectNavigationItem[] = [
   { key: 'variables', icon: <CodeOutlined /> },
   { key: 'authentication', icon: <KeyOutlined /> },
   { key: 'connections', icon: <DatabaseOutlined /> },
+  { key: 'security', icon: <SafetyCertificateOutlined /> },
   { key: 'alerts', icon: <BellOutlined /> },
   { key: 'settings', icon: <SettingOutlined /> },
   { key: 'members', icon: <TeamOutlined />, ownerOnly: true }

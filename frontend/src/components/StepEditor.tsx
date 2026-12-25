@@ -22,19 +22,22 @@ import {
   UnorderedListOutlined,
   ThunderboltOutlined,
   SaveOutlined
+  ,BlockOutlined
 } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Collapse, Dropdown, Input, InputNumber, message, Select, Space, Tag, Tooltip, Typography } from 'antd';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, Button, Card, Checkbox, Collapse, Dropdown, Input, InputNumber, message, Modal, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { Step, StepAction, StepValidationResult } from '../types';
 import type { DatabaseConnection } from '../types';
 import type { ProjectVariable } from '../api/client';
+import type { SharedBlock } from '../api/client';
 import VariableAutocompleteInput from './VariableAutocompleteInput';
 import { isSecretVariableName } from '../utils/secret-variable';
 import SqlCodeEditor from './SqlCodeEditor';
 import HttpRequestEditor from './HttpRequestEditor';
+import SharedBlockUsageLink from './SharedBlockUsageLink';
 import { safeHttpUrl } from '../utils/safe-display';
 import './database-testing.css';
 
@@ -54,6 +57,7 @@ type ActionOption = {
 const ACTION_OPTIONS: ActionOption[] = [
   { value: 'generateData', icon: <ThunderboltOutlined />, group: 'Actions', needsSelector: false, needsValue: false, needsExpected: false },
   { value: 'captureValue', icon: <SaveOutlined />, group: 'Actions', needsSelector: false, needsValue: false, needsExpected: false },
+  { value: 'sharedBlockRef', icon: <BlockOutlined />, group: 'Actions', needsSelector: false, needsValue: false, needsExpected: false },
   { value: 'executeSql', icon: <DatabaseOutlined />, group: 'Database', needsSelector: false, needsValue: false, needsExpected: false },
   { value: 'assertDatabaseResult', icon: <DatabaseOutlined />, group: 'Database', needsSelector: false, needsValue: false, needsExpected: false },
   { value: 'httpRequest', icon: <GlobalOutlined />, group: 'API', needsSelector: false, needsValue: false, needsExpected: false },
@@ -91,6 +95,12 @@ interface Props {
   databaseConnections?: DatabaseConnection[];
   projectId?: string;
   defaultDatabaseConnectionId?: string;
+  sharedBlocks?: SharedBlock[];
+  sharedBlocksLoading?: boolean;
+  sharedBlocksError?: boolean;
+  allowSharedBlocks?: boolean;
+  onRetrySharedBlocks?: () => void;
+  onDetachSharedBlock?: (index: number, block: SharedBlock) => void;
 }
 
 const statusStyles: Record<StepValidationResult['status'], { backgroundColor?: string; border?: string }> = {
@@ -146,6 +156,33 @@ function humanizeStepAction(action: StepAction, t: TFunction) {
   return t(`step.action.${action}`);
 }
 
+function createStepUiId(step?: Step) {
+  return step?.stepInstanceId ?? globalThis.crypto?.randomUUID?.() ?? `step-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function stepCollapseKey(step: Step, index: number, uiId?: string) {
+  return step.action === 'sharedBlockRef' && step.stepInstanceId
+    ? `shared:${step.stepInstanceId}`
+    : `step:${uiId ?? index}`;
+}
+
+function previewSharedBlockStep(step: Step, t: TFunction) {
+  if (step.action === 'goto') return step.value ? safeHttpUrl(step.value) : t('step.notConfigured');
+  if (step.action === 'httpRequest') {
+    const http = step.http;
+    return [http?.method, http?.url ? safeHttpUrl(http.url) : undefined].filter(Boolean).join(' ');
+  }
+  if (step.action === 'executeSql' || step.action === 'assertDatabaseResult') {
+    return step.sql?.trim().split(/\s+/)[0]?.toUpperCase() || t('connections.sqlQuery');
+  }
+  if (step.action === 'generateData' || step.action === 'captureValue') {
+    return step.saveAs ? `{{${step.saveAs}}}` : t('step.notConfigured');
+  }
+  const variable = step.value?.match(/^\{\{([A-Z][A-Z0-9_]*)\}\}$/)?.[1];
+  if (step.secret || (variable && isSecretVariableName(variable))) return t('testData.redacted');
+  return step.selector || step.value || step.expected || t('step.notConfigured');
+}
+
 function variableHint(value: string | undefined, t: TFunction) {
   if (!value || !value.includes('{{')) return null;
 
@@ -166,49 +203,180 @@ function parameterType(value: SqlParameterValue): SqlParameterType {
   return /^\{\{[A-Z][A-Z0-9_]*\}\}$/.test(value) ? 'variable' : 'string';
 }
 
-export default function StepEditor({ steps, onChange, readOnly = false, validationResults, stepIssues = [], variableNames = [], projectVariables = [], testDataVariableNames = [], databaseConnections = [], projectId, defaultDatabaseConnectionId }: Props) {
+export default function StepEditor({ steps, onChange, readOnly = false, validationResults, stepIssues = [], variableNames = [], projectVariables = [], testDataVariableNames = [], databaseConnections = [], projectId, defaultDatabaseConnectionId, sharedBlocks = [], sharedBlocksLoading = false, sharedBlocksError = false, allowSharedBlocks = false, onRetrySharedBlocks, onDetachSharedBlock }: Props) {
   const { t } = useTranslation();
-  const [collapsedSteps, setCollapsedSteps] = useState<Set<number>>(() => new Set());
+  const [collapsedSteps, setCollapsedSteps] = useState<Set<string>>(() => new Set());
+  const [stepUiIds, setStepUiIds] = useState<string[]>(() => steps.map((step) => createStepUiId(step)));
+  const [blockPickerOpen, setBlockPickerOpen] = useState(false);
+  const [blockPickerStepIndex, setBlockPickerStepIndex] = useState<number | null>(null);
+  const [blockSearch, setBlockSearch] = useState('');
+  const [selectedBlockId, setSelectedBlockId] = useState<string>();
   const [parameterDrafts, setParameterDrafts] = useState<Record<number, string>>({});
   const [rawParameterIndex, setRawParameterIndex] = useState<number | null>(null);
   const [parameterNameDrafts, setParameterNameDrafts] = useState<Record<string, string>>({});
-  const addStep = () => {
-    const newIndex = steps.length;
-    setCollapsedSteps((current) => {
-      if (!current.has(newIndex)) return current;
-      const next = new Set(current);
-      next.delete(newIndex);
-      return next;
+  const [dragVisual, setDragVisual] = useState<{ sourceId: string; targetIndex: number } | null>(null);
+  const dragRef = useRef<{ pointerId: number; sourceId: string; startX: number; startY: number; targetIndex: number; active: boolean } | null>(null);
+  const stepListRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setStepUiIds((current) => {
+      if (current.length === steps.length) return current;
+      return steps.map((step, index) => current[index] ?? createStepUiId(step));
     });
+  }, [steps]);
+
+  const openBlockPicker = (stepIndex: number | null = null) => {
+    setBlockPickerStepIndex(stepIndex);
+    setSelectedBlockId(undefined);
+    setBlockSearch('');
+    setBlockPickerOpen(true);
+  };
+
+  const chooseBlock = () => {
+    if (!selectedBlockId || !sharedBlocks.some((block) => block.id === selectedBlockId)) return;
+    const instanceId = blockPickerStepIndex === null
+      ? createStepUiId()
+      : stepUiIds[blockPickerStepIndex] ?? createStepUiId();
+    const reference: Step = {
+      action: 'sharedBlockRef',
+      sharedBlockId: selectedBlockId,
+      stepInstanceId: instanceId
+    };
+    const next = [...steps];
+    const nextIds = [...stepUiIds];
+    if (blockPickerStepIndex === null) {
+      next.push(reference);
+      nextIds.push(instanceId);
+    } else {
+      next[blockPickerStepIndex] = reference;
+      nextIds[blockPickerStepIndex] = instanceId;
+    }
+    setStepUiIds(nextIds);
+    onChange(next);
+    setBlockPickerOpen(false);
+  };
+  const addStep = () => {
+    setStepUiIds((current) => [...current, createStepUiId()]);
     onChange([...steps, { action: 'goto', value: '' }]);
   };
 
   const removeStep = (index: number) => {
-    setCollapsedSteps((current) => new Set(Array.from(current, (stepIndex) => stepIndex < index ? stepIndex : stepIndex > index ? stepIndex - 1 : -1).filter((stepIndex) => stepIndex >= 0)));
+    setCollapsedSteps((current) => {
+      const next = new Set(current);
+      next.delete(stepCollapseKey(steps[index], index, stepUiIds[index]));
+      return next;
+    });
+    setStepUiIds((current) => current.filter((_, idx) => idx !== index));
     onChange(steps.filter((_, idx) => idx !== index));
   };
 
   const duplicateStep = (index: number) => {
     const cloned = { ...steps[index] };
+    if (cloned.action === 'sharedBlockRef') {
+      cloned.stepInstanceId = createStepUiId();
+    }
     const nextSteps = [...steps];
     nextSteps.splice(index + 1, 0, cloned);
-    setCollapsedSteps((current) => new Set(Array.from(current, (stepIndex) => stepIndex > index ? stepIndex + 1 : stepIndex)));
+    const nextIds = [...stepUiIds];
+    nextIds.splice(index + 1, 0, createStepUiId(cloned));
+    setStepUiIds(nextIds);
     onChange(nextSteps);
   };
 
-  const moveStep = (index: number, direction: -1 | 1) => {
-    const nextIndex = index + direction;
-    if (nextIndex < 0 || nextIndex >= steps.length) return;
+  const moveStepTo = (index: number, nextIndex: number) => {
+    if (index === nextIndex || nextIndex < 0 || nextIndex >= steps.length) return;
     const nextSteps = [...steps];
     const [moved] = nextSteps.splice(index, 1);
     nextSteps.splice(nextIndex, 0, moved);
-    setCollapsedSteps((current) => new Set(Array.from(current, (stepIndex) => {
-      if (stepIndex === index) return nextIndex;
-      if (index < nextIndex && stepIndex > index && stepIndex <= nextIndex) return stepIndex - 1;
-      if (nextIndex < index && stepIndex >= nextIndex && stepIndex < index) return stepIndex + 1;
-      return stepIndex;
-    })));
+    const nextIds = [...stepUiIds];
+    const [movedId] = nextIds.splice(index, 1);
+    nextIds.splice(nextIndex, 0, movedId);
+    setStepUiIds(nextIds);
     onChange(nextSteps);
+  };
+  const moveStep = (index: number, direction: -1 | 1) => moveStepTo(index, index + direction);
+
+  const detachSharedBlock = (index: number, block: SharedBlock) => {
+    const childIds = block.steps.map((step) => createStepUiId(step));
+    setCollapsedSteps((current) => {
+      const next = new Set(current);
+      next.delete(stepCollapseKey(steps[index], index, stepUiIds[index]));
+      return next;
+    });
+    setStepUiIds((current) => [...current.slice(0, index), ...childIds, ...current.slice(index + 1)]);
+    onDetachSharedBlock?.(index, block);
+  };
+
+  const scrollDuringStepDrag = (clientY: number) => {
+    const root = stepListRef.current;
+    if (!root) return;
+    let scrollParent = root.parentElement;
+    while (scrollParent && scrollParent !== document.body) {
+      const overflowY = window.getComputedStyle(scrollParent).overflowY;
+      if (/(auto|scroll)/.test(overflowY) && scrollParent.scrollHeight > scrollParent.clientHeight + 2) break;
+      scrollParent = scrollParent.parentElement;
+    }
+    const viewportTop = scrollParent && scrollParent !== document.body ? scrollParent.getBoundingClientRect().top : 0;
+    const viewportBottom = scrollParent && scrollParent !== document.body ? scrollParent.getBoundingClientRect().bottom : window.innerHeight;
+    const edge = 72;
+    const delta = clientY < viewportTop + edge ? -Math.ceil((viewportTop + edge - clientY) / 3) :
+      clientY > viewportBottom - edge ? Math.ceil((clientY - (viewportBottom - edge)) / 3) : 0;
+    if (!delta) return;
+    if (scrollParent && scrollParent !== document.body) scrollParent.scrollBy({ top: delta, behavior: 'auto' });
+    else window.scrollBy({ top: delta, behavior: 'auto' });
+  };
+
+  const onStepDragStart = (index: number, event: ReactPointerEvent<HTMLSpanElement>) => {
+    if (readOnly || event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = {
+      pointerId: event.pointerId,
+      sourceId: stepUiIds[index],
+      startX: event.clientX,
+      startY: event.clientY,
+      targetIndex: index,
+      active: false
+    };
+  };
+
+  const onStepDragMove = (event: ReactPointerEvent<HTMLSpanElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!drag.active && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 5) return;
+    drag.active = true;
+    scrollDuringStepDrag(event.clientY);
+
+    const sortableCards = Array.from(stepListRef.current?.querySelectorAll<HTMLElement>('[data-step-sort-index]') ?? []);
+    let targetIndex = sortableCards.length;
+    for (const card of sortableCards) {
+      const rect = card.getBoundingClientRect();
+      const index = Number(card.dataset.stepSortIndex);
+      if (event.clientY < rect.top + rect.height / 2) {
+        targetIndex = index;
+        break;
+      }
+    }
+    if (targetIndex !== drag.targetIndex) {
+      drag.targetIndex = targetIndex;
+      setDragVisual({ sourceId: drag.sourceId, targetIndex });
+    } else {
+      setDragVisual((current) => current ?? { sourceId: drag.sourceId, targetIndex });
+    }
+    event.preventDefault();
+  };
+
+  const finishStepDrag = (event: ReactPointerEvent<HTMLSpanElement>, cancel = false) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    setDragVisual(null);
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    if (cancel || !drag.active || readOnly) return;
+    const sourceIndex = stepUiIds.indexOf(drag.sourceId);
+    if (sourceIndex < 0) return;
+    const destinationIndex = drag.targetIndex > sourceIndex ? drag.targetIndex - 1 : drag.targetIndex;
+    moveStepTo(sourceIndex, destinationIndex);
   };
 
   const updateStep = (index: number, patch: Partial<Step>) =>
@@ -224,22 +392,23 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
     const validationIndex = validationResults?.findIndex((result) => result.status === 'not_found' || result.status === 'action_failed');
     const invalidIndex = issueIndex >= 0 ? issueIndex : validationIndex != null && validationIndex >= 0 ? validationIndex : -1;
     if (invalidIndex < 0) return;
+    const invalidKey = steps[invalidIndex] ? stepCollapseKey(steps[invalidIndex], invalidIndex, stepUiIds[invalidIndex]) : `step:${invalidIndex}`;
     setCollapsedSteps((current) => {
-      if (!current.has(invalidIndex)) return current;
+      if (!current.has(invalidKey)) return current;
       const next = new Set(current);
-      next.delete(invalidIndex);
+      next.delete(invalidKey);
       return next;
     });
     const timer = window.setTimeout(() => {
-      const card = document.querySelector<HTMLElement>(`[data-step-index="${invalidIndex}"]`);
+      const card = stepListRef.current?.querySelector<HTMLElement>(`[data-step-index="${invalidIndex}"]`);
       card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       card?.querySelector<HTMLElement>('.ant-input-status-error input, .ant-select-status-error, [aria-invalid="true"]')?.focus();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [stepIssues, validationResults]);
+  }, [stepIssues, validationResults, steps, stepUiIds]);
 
   const setAllCollapsed = (collapsed: boolean) => {
-    setCollapsedSteps(collapsed ? new Set(steps.map((_, index) => index)) : new Set());
+    setCollapsedSteps(collapsed ? new Set(steps.map((step, index) => stepCollapseKey(step, index, stepUiIds[index]))) : new Set());
   };
 
   const changeParameterType = (index: number, key: string, value: SqlParameterValue, type: SqlParameterType) => {
@@ -253,13 +422,16 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
   };
 
   return (
-    <div className="wt-editor-step-list" style={{ display: 'grid', gap: 12 }}>
-      {steps.length > 1 && <Space className="wt-editor-step-list__controls" wrap>
-        <Button size="small" onClick={() => setAllCollapsed(true)}>{t('step.collapseAll')}</Button>
-        <Button size="small" onClick={() => setAllCollapsed(false)}>{t('step.expandAll')}</Button>
-      </Space>}
+    <div ref={stepListRef} className="wt-editor-step-list" style={{ display: 'grid', gap: 12 }}>
+      <Space className="wt-editor-step-list__controls" wrap>
+        {steps.length > 1 && <>
+          <Button size="small" onClick={() => setAllCollapsed(true)}>{t('step.collapseAll')}</Button>
+          <Button size="small" onClick={() => setAllCollapsed(false)}>{t('step.expandAll')}</Button>
+        </>}
+        {allowSharedBlocks && <Button size="small" icon={<BlockOutlined />} onClick={() => openBlockPicker()} disabled={readOnly}>{t('sharedBlocks.insert')}</Button>}
+      </Space>
       {steps.map((step, index) => {
-        const opt = ACTION_OPTIONS.find((candidate) => candidate.value === step.action)!;
+        const opt = ACTION_OPTIONS.find((candidate) => candidate.value === step.action) ?? ACTION_OPTIONS[0];
         const validation = validationResults?.[index];
         const fieldIssue = stepIssues[index];
         const hasLocalIssue = Boolean(fieldIssue?.message || fieldIssue?.selector || fieldIssue?.value || fieldIssue?.expected);
@@ -270,9 +442,17 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
         const needsValue = opt.needsValue;
         const needsExpected = opt.needsExpected;
         const stepLabel = humanizeStepAction(step.action, t);
-        const isCollapsed = collapsedSteps.has(index);
+        const uiId = stepUiIds[index] ?? createStepUiId(step);
+        const collapseKey = stepCollapseKey(step, index, uiId);
+        const isCollapsed = collapsedSteps.has(collapseKey);
+        const isBeingDragged = dragVisual?.sourceId === uiId;
+        const showDropBefore = dragVisual?.targetIndex === index && !isBeingDragged;
+        const showDropAfter = index === steps.length - 1 && dragVisual?.targetIndex === steps.length && !isBeingDragged;
         const isInvalid = isHardInvalid || validation?.status === 'ambiguous';
-        const stepSummary = step.action === 'httpRequest'
+        const referencedBlock = step.action === 'sharedBlockRef' ? sharedBlocks.find((block) => block.id === step.sharedBlockId) : undefined;
+        const stepSummary = step.action === 'sharedBlockRef'
+          ? referencedBlock?.name ?? t('sharedBlocks.missing')
+          : step.action === 'httpRequest'
           ? [step.http?.method, step.http?.url ? safeHttpUrl(step.http.url) : t('http.urlRequired'), step.http?.assertions?.length ? t('http.assertionCount', { count: step.http.assertions.length }) : undefined, step.http?.capture?.length ? t('http.captureCount', { count: step.http.capture.length }) : undefined].filter(Boolean).join(' · ')
           : step.action === 'executeSql' || step.action === 'assertDatabaseResult'
             ? [step.sql?.trim().split(/\s+/)[0]?.toUpperCase() || t('connections.sqlQuery'), step.assertion ? t('connections.assertion') : undefined, step.saveResultAs ? t('connections.saveResultAs', { variable: step.saveResultAs }) : undefined].filter(Boolean).join(' · ')
@@ -324,8 +504,17 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
         };
 
         return (
+          <div
+            key={uiId}
+            className={[
+              'wt-editor-step-sortable',
+              isBeingDragged ? 'wt-editor-step-sortable--dragging' : '',
+              showDropBefore ? 'wt-editor-step-sortable--drop-before' : '',
+              showDropAfter ? 'wt-editor-step-sortable--drop-after' : ''
+            ].filter(Boolean).join(' ')}
+            data-step-sort-index={index}
+          >
           <Card
-            key={`${index}-${step.action}`}
             className="wt-editor-step-card"
             size="small"
             style={{
@@ -352,7 +541,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   event.stopPropagation();
                   setCollapsedSteps((current) => {
                     const next = new Set(current);
-                    if (next.has(index)) next.delete(index); else next.add(index);
+                    if (next.has(collapseKey)) next.delete(collapseKey); else next.add(collapseKey);
                     return next;
                   });
                 }}
@@ -361,11 +550,17 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                 trigger={['click']}
                 menu={{
                   items: [
+                    ...(step.action === 'sharedBlockRef' ? [
+                      { key: 'edit-original', icon: <EditOutlined />, label: t('sharedBlocks.editOriginal'), disabled: readOnly || !referencedBlock || !projectId },
+                      { key: 'replace-block', icon: <BlockOutlined />, label: t('sharedBlocks.replace'), disabled: readOnly || !allowSharedBlocks },
+                      { key: 'detach-block', icon: <LinkOutlined />, label: t('sharedBlocks.detach'), disabled: readOnly || !referencedBlock || !onDetachSharedBlock },
+                      { type: 'divider' as const }
+                    ] : []),
                     { key: 'duplicate', icon: <CopyOutlined />, label: t('step.duplicate'), disabled: readOnly },
                     { key: 'move-up', icon: <HolderOutlined />, label: t('step.moveUp'), disabled: readOnly || index === 0 },
                     { key: 'move-down', icon: <HolderOutlined />, label: t('step.moveDown'), disabled: readOnly || index === steps.length - 1 },
                     { type: 'divider' },
-                    { key: 'delete', icon: <DeleteOutlined />, label: t('common.delete'), danger: true, disabled: readOnly }
+                    { key: 'delete', icon: <DeleteOutlined />, label: t(step.action === 'sharedBlockRef' ? 'sharedBlocks.removeReference' : 'common.delete'), danger: true, disabled: readOnly }
                   ],
                   onClick: ({ key, domEvent }) => {
                     domEvent.stopPropagation();
@@ -374,6 +569,15 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                     if (key === 'move-up') moveStep(index, -1);
                     if (key === 'move-down') moveStep(index, 1);
                     if (key === 'delete') removeStep(index);
+                    if (key === 'edit-original' && referencedBlock && projectId) window.open(`/projects/${projectId}/shared-blocks?edit=${encodeURIComponent(referencedBlock.id)}`, '_blank', 'noopener,noreferrer');
+                    if (key === 'replace-block') openBlockPicker(index);
+                    if (key === 'detach-block' && referencedBlock) Modal.confirm({
+                      title: t('sharedBlocks.detachConfirmTitle'),
+                      content: t('sharedBlocks.detachConfirmDescription', { name: referencedBlock.name }),
+                      okText: t('sharedBlocks.detach'),
+                      cancelText: t('common.cancel'),
+                      onOk: () => detachSharedBlock(index, referencedBlock)
+                    });
                   }
                 }}
               >
@@ -385,7 +589,25 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
             }
               title={
                 <Space size={8} wrap className="wt-editor-step-card__title">
-                  <HolderOutlined style={{ color: '#8c8c8c', cursor: 'grab' }} />
+                  <span
+                    className="wt-editor-step-card__drag-handle"
+                    role="button"
+                    tabIndex={readOnly ? -1 : 0}
+                    aria-label={t('step.dragHandle')}
+                    aria-disabled={readOnly}
+                    onPointerDown={(event) => onStepDragStart(index, event)}
+                    onPointerMove={onStepDragMove}
+                    onPointerUp={(event) => finishStepDrag(event)}
+                    onPointerCancel={(event) => finishStepDrag(event, true)}
+                    onKeyDown={(event) => {
+                      if (readOnly) return;
+                      if (event.key === 'ArrowUp' && (event.altKey || event.shiftKey)) { event.preventDefault(); moveStep(index, -1); }
+                      if (event.key === 'ArrowDown' && (event.altKey || event.shiftKey)) { event.preventDefault(); moveStep(index, 1); }
+                    }}
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <HolderOutlined />
+                  </span>
                 <span style={{ color: opt.group === 'Assertions' ? '#722ed1' : '#1677ff' }}>
                   {opt.icon}
                 </span>
@@ -394,8 +616,11 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                   <Text type="secondary" style={{ fontSize: 12 }}>
                     {stepLabel}
                   </Text>
-                  <Text type="secondary" className="wt-editor-step-card__summary">{stepSummary}</Text>
+                  <Text type="secondary" className="wt-editor-step-card__summary">{step.action === 'sharedBlockRef' && referencedBlock
+                    ? [stepSummary, t('sharedBlocks.stepCount', { count: referencedBlock.steps.length }), t('sharedBlocks.version', { version: referencedBlock.version })].join(' · ')
+                    : stepSummary}</Text>
                 </div>
+                {step.action === 'sharedBlockRef' && referencedBlock ? <SharedBlockUsageLink block={referencedBlock} /> : null}
                 {isInvalid && <Tag color="error">{t('step.validation.invalid')}</Tag>}
                 {validation?.status === 'ambiguous' && <span style={{ color: '#ad8b00', fontSize: 12 }}>{t('step.selectorAmbiguous')}</span>}
                 {validation?.status === 'not_found' && <span style={{ color: '#cf1322', fontSize: 12 }}>{t('step.selectorNotFound')}</span>}
@@ -404,23 +629,48 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
             }
           >
             {!isCollapsed && <div className="wt-step-editor-row" style={rowStyle}>
-              <div style={{ flex: '0 0 260px', minWidth: 0 }}>
-                <Select
+              {step.action === 'sharedBlockRef' ? <div style={{ flex: '1 1 100%', minWidth: 0 }}>
+                {referencedBlock ? <Card size="small" title={referencedBlock.name} extra={<Tag>{t('sharedBlocks.version', { version: referencedBlock.version })}</Tag>}>
+                  <Space direction="vertical" style={{ width: '100%' }}>
+                    <Text type="secondary">{referencedBlock.description || t('sharedBlocks.noDescription')}</Text>
+                    <Text type="secondary">{t('sharedBlocks.stepCount', { count: referencedBlock.steps.length })}</Text>
+                    <div aria-label={t('sharedBlocks.nestedSteps')} style={{ display: 'grid', gap: 8, width: '100%' }}>
+                      {referencedBlock.steps.map((childStep, childIndex) => <div key={childIndex} style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: 8, padding: '6px 8px', border: '1px solid var(--wt-color-border, #e2e8f0)', borderRadius: 8, minWidth: 0 }}>
+                        <Text type="secondary">{childIndex + 1}.</Text>
+                        <div style={{ minWidth: 0, display: 'grid', gridTemplateColumns: 'minmax(110px, auto) minmax(0, 1fr)', gap: 8 }}>
+                          <Text strong style={{ overflowWrap: 'anywhere' }}>{humanizeStepAction(childStep.action, t)}</Text>
+                          <Text type="secondary" style={{ overflowWrap: 'anywhere' }}>{previewSharedBlockStep(childStep, t)}</Text>
+                        </div>
+                      </div>)}
+                    </div>
+                  </Space>
+                </Card> : sharedBlocksLoading ? <Alert type="info" showIcon message={t('sharedBlocks.loading')} /> : <Alert type="error" showIcon message={t('sharedBlocks.missing')} action={sharedBlocksError ? <Button size="small" onClick={onRetrySharedBlocks}>{t('common.retry')}</Button> : undefined} />}
+              </div> : null}
+              {step.action !== 'sharedBlockRef' && <div style={{ flex: '0 0 260px', minWidth: 0 }}>
+                <Select<StepAction>
                   value={step.action}
                   style={{ width: '100%' }}
                   disabled={readOnly}
-                  onChange={(action) => updateStep(index, {
-                    action,
-                    ...(action === 'generateData' && step.action !== 'generateData' ? { generator: 'username', generatorOptions: { prefix: 'user_', length: 16, charset: 'lowercase-digits' }, saveAs: 'USERNAME', secret: false, replace: false } : {}),
-                    ...(action === 'captureValue' && step.action !== 'captureValue' ? { captureSource: 'text', selector: '', saveAs: 'CAPTURED_VALUE', secret: false, replace: false } : {}),
-                    ...(action === 'executeSql' || action === 'assertDatabaseResult'
-                      ? { databaseConnectionId: step.databaseConnectionId ?? defaultDatabaseConnectionId }
-                      : {}),
-                    ...(action === 'httpRequest' && step.action !== 'httpRequest' ? { http: { method: 'GET', url: '', body: { type: 'none' }, auth: { type: 'none' }, headers: [], queryParams: [], assertions: [], capture: [], timeoutMs: 15000, followRedirects: true } } : {})
-                  })}
+                  onChange={(action) => {
+                    if (action === 'sharedBlockRef') {
+                      openBlockPicker(index);
+                      return;
+                    }
+                    updateStep(index, {
+                      action,
+                      sharedBlockId: undefined,
+                      stepInstanceId: undefined,
+                      ...(action === 'generateData' && step.action !== 'generateData' ? { generator: 'username', generatorOptions: { prefix: 'user_', length: 16, charset: 'lowercase-digits' }, saveAs: 'USERNAME', secret: false, replace: false } : {}),
+                      ...(action === 'captureValue' && step.action !== 'captureValue' ? { captureSource: 'text', selector: '', saveAs: 'CAPTURED_VALUE', secret: false, replace: false } : {}),
+                      ...(action === 'executeSql' || action === 'assertDatabaseResult'
+                        ? { databaseConnectionId: step.databaseConnectionId ?? defaultDatabaseConnectionId }
+                        : {}),
+                      ...(action === 'httpRequest' && step.action !== 'httpRequest' ? { http: { method: 'GET', url: '', body: { type: 'none' }, auth: { type: 'none' }, headers: [], queryParams: [], assertions: [], capture: [], timeoutMs: 15000, followRedirects: true } } : {})
+                    });
+                  }}
                 >
                   <Select.OptGroup label={t('step.actions')}>
-                    {ACTION_OPTIONS.filter((option) => option.group === 'Actions').map((option) => (
+                    {ACTION_OPTIONS.filter((option) => option.group === 'Actions' && (option.value !== 'sharedBlockRef' || allowSharedBlocks)).map((option) => (
                       <Select.Option key={option.value} value={option.value}>
                         <Space size={8}>
                           {option.icon}
@@ -450,7 +700,7 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                     {ACTION_OPTIONS.filter((option) => option.group === 'API').map((option) => <Select.Option key={option.value} value={option.value}><Space size={8}>{option.icon}<span>{humanizeStepAction(option.value, t)}</span></Space></Select.Option>)}
                   </Select.OptGroup>
                 </Select>
-              </div>
+              </div>}
 
               {isGenerateDataStep && <div style={{ flex: '1 1 100%', minWidth: 0, display: 'grid', gap: 12 }}>
                 <Space wrap align="end">
@@ -931,11 +1181,57 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
               )}
             </div>}
           </Card>
+          </div>
         );
       })}
       <Button icon={<PlusOutlined />} onClick={addStep} type="dashed" block disabled={readOnly}>
         {t('editor.addStep')}
       </Button>
+      <Modal
+        title={blockPickerStepIndex === null ? t('sharedBlocks.insert') : t('sharedBlocks.chooseBlock')}
+        open={blockPickerOpen}
+        onCancel={() => setBlockPickerOpen(false)}
+        onOk={chooseBlock}
+        okText={blockPickerStepIndex === null ? t('sharedBlocks.insert') : t('sharedBlocks.replace')}
+        okButtonProps={{ disabled: !selectedBlockId || sharedBlocksLoading || sharedBlocksError }}
+        destroyOnHidden
+      >
+        <Space direction="vertical" style={{ width: '100%' }}>
+          {sharedBlocksError ? <Alert
+            type="error"
+            showIcon
+            message={t('sharedBlocks.loadFailed')}
+            action={<Button size="small" onClick={onRetrySharedBlocks}>{t('common.retry')}</Button>}
+          /> : null}
+          {sharedBlocks.length === 0 && !sharedBlocksLoading && !sharedBlocksError ? <Alert
+            type="info"
+            showIcon
+            message={t('sharedBlocks.noBlocksAvailable')}
+            action={projectId ? <Link to={`/projects/${projectId}/shared-blocks`} target="_blank">{t('sharedBlocks.title')}</Link> : undefined}
+          /> : null}
+          <Input.Search
+            value={blockSearch}
+            onChange={(event) => setBlockSearch(event.target.value)}
+            placeholder={t('sharedBlocks.searchBlocks')}
+            allowClear
+            disabled={sharedBlocksLoading || sharedBlocksError || sharedBlocks.length === 0}
+          />
+          <Select
+            showSearch
+            value={selectedBlockId}
+            placeholder={sharedBlocksLoading ? t('sharedBlocks.loading') : t('sharedBlocks.chooseBlock')}
+            loading={sharedBlocksLoading}
+            disabled={sharedBlocksLoading || sharedBlocksError || sharedBlocks.length === 0}
+            style={{ width: '100%' }}
+            optionFilterProp="label"
+            filterOption={(input, option) => String(option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+            options={sharedBlocks
+              .filter((block) => block.name.toLowerCase().includes(blockSearch.toLowerCase()))
+              .map((block) => ({ value: block.id, label: `${block.name} · ${t('sharedBlocks.stepCount', { count: block.steps.length })}` }))}
+            onChange={setSelectedBlockId}
+          />
+        </Space>
+      </Modal>
     </div>
   );
 }

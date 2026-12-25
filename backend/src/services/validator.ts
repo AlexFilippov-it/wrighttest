@@ -5,7 +5,9 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Step } from '../types/step';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { resolveLocator } from '../utils/locator';
+import { isSmartLocator, smartLocatorCount, smartLocatorTargetSafe } from '../utils/smart-locator';
 import { hasUnresolvedVariables, interpolateStep } from '../utils/interpolate';
+import { hasArtifactSensitiveStep, hasArtifactSensitiveUrl } from '../utils/run-output-privacy';
 import { resolveDeviceConfig } from '../utils/devices';
 import { getBrowserName, launchChromium } from '../utils/browser';
 import { validateStepRequirements } from '../utils/step-validation';
@@ -43,6 +45,7 @@ async function performValidationAction(page: Page, step: Step, selector: string)
     return;
   }
 
+  if (isSmartLocator(selector) && !await smartLocatorTargetSafe(page,selector)) throw new Error('Smart locator target is missing, ambiguous or not eligible. Rediscover before editing the Check.');
   const locator = resolveLocator(page, selector);
 
   switch (step.action) {
@@ -94,8 +97,9 @@ export async function validateSteps(
 
   try {
     console.log(`[Validator] Using ${getBrowserName()}`);
-    // A later capture may prove sensitive; do not create validation artifacts for capture flows.
-    if (!steps.some((step) => step.action === 'captureValue' || step.action === 'httpRequest')) {
+    // This alternate validator does not create positive artifact proofs.
+    // Avoid saving files at all for known sensitive validations.
+    if (!storageState && !hasArtifactSensitiveUrl(url) && !steps.some(hasArtifactSensitiveStep)) {
       await context.tracing.start({ screenshots: true, snapshots: true });
       tracingStarted = true;
     }
@@ -155,6 +159,11 @@ export async function validateSteps(
         continue;
       }
 
+      if (isSmartLocator(step.selector) && (step.options?.nth !== undefined || step.selectorCandidates?.length)) {
+        results.push({index,status:'action_failed',selector:step.selector,error:'Smart locator cannot use a positional match or fallbacks.'});
+        continue;
+      }
+
       if (step.action === 'assertCount') {
         const expectedCount = Number(step.expected);
         if (Number.isNaN(expectedCount)) {
@@ -169,7 +178,16 @@ export async function validateSteps(
         }
 
         const locator = resolveLocator(page, step.selector!);
-        const count = await locator.count();
+        const smart = isSmartLocator(step.selector);
+        const count = smart ? await smartLocatorCount(page, step.selector!) : await locator.count();
+        if (smart && count !== 1) {
+          results.push({index,status:count>1?'ambiguous':'not_found',selector:step.selector,resolvedCount:count,error:'Smart locator is missing or ambiguous. Rediscover before editing the Check.'});
+          continue;
+        }
+        if (smart && !await smartLocatorTargetSafe(page,step.selector!)) {
+          results.push({index,status:'action_failed',selector:step.selector,error:'Smart locator target is not eligible. Rediscover before editing the Check.'});
+          continue;
+        }
         if (count === expectedCount) {
           results.push({ index, status: 'ok', selector: step.selector, resolvedCount: count });
         } else {
@@ -340,6 +358,10 @@ export async function validateSteps(
       }
 
       if (isAssertion) {
+        if (count === 1 && isSmartLocator(step.selector) && !await smartLocatorTargetSafe(page,step.selector)) {
+          results.push({index,status:'action_failed',selector:step.selector,error:'Smart locator target is not eligible. Rediscover before editing the Check.'});
+          continue;
+        }
         if (count === 1) {
           results.push({ index, status: 'ok', selector: step.selector, resolvedCount: 1 });
         } else {

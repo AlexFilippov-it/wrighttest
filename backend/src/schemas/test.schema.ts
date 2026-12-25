@@ -144,8 +144,10 @@ export const StepSchema = z.object({
     'assertDatabaseResult',
     'generateData',
     'captureValue'
-    ,'httpRequest'
+    ,'httpRequest', 'sharedBlockRef'
   ]),
+  sharedBlockId: z.string().min(1).optional(),
+  stepInstanceId: z.string().min(1).max(128).optional(),
   generator: z.enum(GENERATORS).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
   saveAs: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
@@ -186,6 +188,12 @@ export const StepSchema = z.object({
     })
     .optional()
 }).superRefine((step, ctx) => {
+  if (step.action === 'sharedBlockRef' && !step.sharedBlockId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A Shared Block reference is required.', path: ['sharedBlockId'] });
+  }
+  if (step.action !== 'sharedBlockRef' && step.sharedBlockId) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Shared Block references are only valid on reference steps.', path: ['sharedBlockId'] });
+  }
   if (step.action === 'generateData') {
     if (!step.generator) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Generator is required', path: ['generator'] });
     if (!step.saveAs) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Runtime variable name is required', path: ['saveAs'] });

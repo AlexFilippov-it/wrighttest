@@ -2,6 +2,7 @@ import prisma from '../prisma';
 import { decryptProjectVariableValue, decryptRunVariablesSnapshot, encryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import { generateTestDataValue } from '../services/test-data-generators';
 import { testQueue } from './queue';
+import { expandSharedBlockReferences } from '../services/shared-blocks';
 
 type QueueableRun = {
   id: string;
@@ -30,6 +31,21 @@ export async function prepareRunVariableSnapshot(runId: string) {
     include: { test: { include: { project: { include: { variables: true } } } }, environment: true }
   });
   if (!run) throw new Error(`TestRun ${runId} not found.`);
+  if (run.environmentId && run.environment?.projectId !== run.test.projectId) {
+    throw new Error('Environment not found in this project.');
+  }
+  if (!run.stepsSnapshot) {
+    const rawSteps = Array.isArray(run.test.steps) ? run.test.steps as Array<Record<string, unknown>> : [];
+    const refs = rawSteps.filter((step) => step.action === 'sharedBlockRef').map((step) => step.sharedBlockId).filter((id): id is string => typeof id === 'string');
+    const blocks = refs.length ? await prisma.sharedBlock.findMany({ where: { id: { in: refs }, projectId: run.test.projectId } }) : [];
+    const { steps: expanded, groups } = expandSharedBlockReferences(rawSteps, blocks);
+    const connectionIds = [...new Set(expanded.flatMap((step) => step && typeof step === 'object' && 'databaseConnectionId' in step && typeof (step as { databaseConnectionId: unknown }).databaseConnectionId === 'string' ? [(step as { databaseConnectionId: string }).databaseConnectionId] : []))];
+    if (connectionIds.length) {
+      const owned = await prisma.databaseConnection.count({ where: { projectId: run.test.projectId, id: { in: connectionIds } } });
+      if (owned !== connectionIds.length) throw new Error('A database connection in a Shared Block is no longer available in this project.');
+    }
+    await prisma.testRun.update({ where: { id: runId }, data: { stepsSnapshot: { steps: expanded, groups } as never } });
+  }
   if (run.variablesSnapshot) return;
 
   const runInputsSnapshot = run.runInputsSnapshot

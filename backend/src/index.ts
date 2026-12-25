@@ -16,6 +16,17 @@ import { channelRoutes } from './routes/channels';
 import { exportRoutes } from './routes/export';
 import { recordingRoutes } from './routes/recordings';
 import { environmentRoutes } from './routes/environments';
+import { securityConfigurationRoutes } from './routes/security-configuration';
+import { browserIsolationRoutes } from './routes/browser-isolation';
+import { securityCoreRoutes } from './routes/security-core';
+import { securityAiRoutes } from './routes/security-ai';
+import { aiWorkspaceRoutes } from './routes/ai-workspace';
+import { aiWorkspaceProjectRoutes } from './routes/ai-workspace-project';
+import { aiWorkspaceBootstrapRoutes } from './routes/ai-workspace-bootstrap';
+import { aiWorkspaceDiagnosticsRoutes } from './routes/ai-workspace-diagnostics';
+import { startWorkspaceOrchestrator } from './services/ai-workspace';
+import { aiProviderRoutes } from './routes/ai-providers';
+import { markHumanSession } from './utils/human-session';
 import { scheduleRoutes } from './routes/schedules';
 import { suiteRoutes } from './routes/suites';
 import { runRoutes } from './routes/runs';
@@ -25,9 +36,11 @@ import { testRoutes } from './routes/tests';
 import { projectAuthRoutes } from './routes/project-auth';
 import { databaseConnectionRoutes } from './routes/database-connections';
 import { projectVariableRoutes } from './routes/project-variables';
+import { sharedBlockRoutes } from './routes/shared-blocks';
 import { localizationRoutes } from './routes/localization';
 import { createBrowserSessionRoutes } from './routes/browser-sessions';
-import { createHash } from 'node:crypto';
+import { authenticateApiToken } from './services/security-token-auth';
+import { serializeRequestForLog } from './utils/request-logging';
 import { schedulerService } from './services/scheduler';
 import { validateRuntimeConfiguration } from './services/runtime-config';
 
@@ -79,6 +92,7 @@ async function start() {
   validateRuntimeConfiguration();
   const fastify = Fastify({
     logger: {
+      serializers: { req: serializeRequestForLog },
       redact: {
         paths: ['req.headers.authorization', 'req.headers.cookie'],
         censor: '[REDACTED]'
@@ -131,34 +145,17 @@ async function start() {
       (route.method === req.method || (req.method === 'HEAD' && route.method === 'GET'))
     );
 
-    if (isPublic) return;
+    const authorization = req.headers.authorization;
+    const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
+    // Security read credentials are never valid for public/artifact routes.
+    if (isPublic && !bearer?.startsWith('wts_')) return;
 
     try {
-      const authorization = req.headers.authorization;
-      const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
 
-      if (bearer?.startsWith('wtm_')) {
-        const tokenHash = createHash('sha256').update(bearer).digest('hex');
-        const now = new Date();
-        const apiToken = await prisma.apiToken.findUnique({
-          where: { tokenHash },
-          include: { user: { select: { id: true, email: true } } }
-        });
-
-        if (!apiToken || apiToken.revokedAt || (apiToken.expiresAt && apiToken.expiresAt <= now)) {
-          return reply.status(401).send({ error: 'Unauthorized' });
-        }
-
-        const updated = await prisma.apiToken.updateMany({
-          where: {
-            id: apiToken.id,
-            revokedAt: null,
-            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }]
-          },
-          data: { lastUsedAt: now }
-        });
-        if (updated.count !== 1) return reply.status(401).send({ error: 'Unauthorized' });
-        req.user = { userId: apiToken.user.id, email: apiToken.user.email, authMethod: 'apiToken' };
+      const tokenRequest = Boolean(bearer?.startsWith('wtm_') || bearer?.startsWith('wts_'));
+      if (tokenRequest && bearer) {
+        const status = await authenticateApiToken(req,bearer);
+        if(status!==200)return reply.status(status).send({error:status===403?'Forbidden':'Unauthorized'});
       } else {
         await req.jwtVerify();
       }
@@ -175,6 +172,7 @@ async function start() {
       if (!user || user.email !== payload.email) {
         return reply.status(401).send({ error: 'Unauthorized' });
       }
+      if (!tokenRequest) markHumanSession(req);
     } catch {
       return reply.status(401).send({ error: 'Unauthorized' });
     }
@@ -191,6 +189,8 @@ async function start() {
     setHeaders: (res) => {
       const frameAncestors = ["'self'", ...collectFrontendOrigins()].join(' ');
       res.raw.setHeader('Content-Security-Policy', `frame-ancestors ${frameAncestors}`);
+      res.raw.setHeader('Referrer-Policy', 'no-referrer');
+      res.raw.setHeader('Cache-Control', 'private, no-store');
     }
   });
 
@@ -201,13 +201,25 @@ async function start() {
     setHeaders: (res) => {
       const frameAncestors = ["'self'", ...collectFrontendOrigins()].join(' ');
       res.raw.setHeader('Content-Security-Policy', `frame-ancestors ${frameAncestors}`);
+      res.raw.setHeader('Referrer-Policy', 'no-referrer');
+      res.raw.setHeader('Cache-Control', 'private, no-store');
     }
   });
 
   await fastify.register(projectRoutes);
   await fastify.register(environmentRoutes);
+  await fastify.register(securityConfigurationRoutes);
+  await fastify.register(browserIsolationRoutes);
+  await fastify.register(securityCoreRoutes);
+  await fastify.register(securityAiRoutes);
+  await fastify.register(aiWorkspaceRoutes);
+  await fastify.register(aiWorkspaceProjectRoutes);
+  await fastify.register(aiWorkspaceBootstrapRoutes);
+  await fastify.register(aiWorkspaceDiagnosticsRoutes);
+  await fastify.register(aiProviderRoutes);
   await fastify.register(databaseConnectionRoutes);
   await fastify.register(projectVariableRoutes);
+  await fastify.register(sharedBlockRoutes);
   await fastify.register(channelRoutes);
   await fastify.register(exportRoutes);
   await fastify.register(dashboardRoutes);
@@ -222,6 +234,8 @@ async function start() {
     await startTestWorker();
   }
   await schedulerService.loadAll();
+  const stopWorkspace=startWorkspaceOrchestrator();
+  fastify.addHook('onClose',async()=>stopWorkspace());
 
   fastify.get('/health', async () => ({ status: 'ok', port }));
 
@@ -238,7 +252,7 @@ async function start() {
     return reply.redirect('/api/trace-viewer/', 302);
   });
 
-  await fastify.listen({ port, host: '0.0.0.0' });
+  await fastify.listen({ port, host: process.env.BACKEND_HOST || '0.0.0.0' });
 }
 
 void start().catch((error) => {

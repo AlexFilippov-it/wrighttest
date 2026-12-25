@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
 import { decryptProjectVariableValue, encryptProjectVariableValue, isProjectVariableEncryptionConfigured } from '../services/project-variable-crypto';
-import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
+import { getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
 
 const NAME = /^[A-Z][A-Z0-9_]{0,99}$/;
 const Value = z.union([
@@ -15,9 +15,12 @@ const Fields = z.object({
   name: z.string().trim().regex(NAME),
   type: z.enum(['string', 'number', 'boolean', 'json', 'null']),
   value: Value.optional(),
-  secret: z.boolean().default(false),
-  description: z.string().max(500).default('')
+  secret: z.boolean(),
+  description: z.string().max(500)
 }).strict();
+const Create = Fields.extend({ secret: z.boolean().default(false), description: z.string().max(500).default('') }).strict();
+// Do not make a create-defaulted schema partial: omitted update fields
+// must not declassify a password or clear metadata.
 const Update = Fields.partial().strict();
 
 function inferredType(value: unknown) {
@@ -53,7 +56,11 @@ function sendError(reply: FastifyReply, error: unknown) {
   if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
     return reply.status(409).send({ error: 'A project variable with this name already exists.' });
   }
-  return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
+  if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2025') {
+    return reply.status(409).send({ error: 'The variable changed. Reload before trying again.' });
+  }
+  const status = getProjectAccessStatusCode(error);
+  return reply.status(status).send({ error: status < 500 && error instanceof Error ? error.message : 'Project variable operation failed.' });
 }
 
 export async function projectVariableRoutes(fastify: FastifyInstance) {
@@ -67,12 +74,14 @@ export async function projectVariableRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/variables', async (req, reply) => {
-    const parsed = Fields.safeParse(req.body);
+    const parsed = Create.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
     const { userId } = getAuthUser(req);
     try {
       const { member } = await access(req.params.projectId, userId, ['OWNER', 'EDITOR']);
-      if (parsed.data.secret && member.role !== 'OWNER') return reply.status(403).send({ error: 'Only project Owners can create secret variables.' });
+      if (parsed.data.secret && (member.role !== 'OWNER' || isApiTokenRequest(req))) {
+        return reply.status(403).send({ error: 'Secret variables must be created by an Owner signed in to the app.' });
+      }
       if (parsed.data.value === undefined) return reply.status(400).send({ error: 'A value is required when creating a variable.' });
       if (inferredType(parsed.data.value) !== parsed.data.type) return reply.status(400).send({ error: 'The selected type does not match the value.' });
       if (await prisma.projectVariable.count({ where: { projectId: req.params.projectId } }) >= 100) {
@@ -97,8 +106,8 @@ export async function projectVariableRoutes(fastify: FastifyInstance) {
     const { userId } = getAuthUser(req);
     try {
       const { member } = await access(variable.projectId, userId, ['OWNER', 'EDITOR']);
-      if ((variable.secret || parsed.data.secret) && member.role !== 'OWNER') {
-        return reply.status(403).send({ error: 'Only project Owners can update secret variables.' });
+      if ((variable.secret || parsed.data.secret) && (member.role !== 'OWNER' || isApiTokenRequest(req))) {
+        return reply.status(403).send({ error: 'Secret variables must be updated by an Owner signed in to the app.' });
       }
       const { value: nextValue, ...fields } = parsed.data;
       const secret = fields.secret ?? variable.secret;
@@ -116,7 +125,7 @@ export async function projectVariableRoutes(fastify: FastifyInstance) {
         return reply.status(400).send({ error: 'The selected type does not match the value.' });
       }
       const updated = await prisma.projectVariable.update({
-        where: { id: variable.id },
+        where: { id: variable.id, secret: variable.secret, updatedAt: variable.updatedAt },
         data: { ...fields, type, secret, value }
       });
       return serialize(updated, member.role);
@@ -129,8 +138,10 @@ export async function projectVariableRoutes(fastify: FastifyInstance) {
     const { userId } = getAuthUser(req);
     try {
       const { member } = await access(variable.projectId, userId, ['OWNER', 'EDITOR']);
-      if (variable.secret && member.role !== 'OWNER') return reply.status(403).send({ error: 'Only project Owners can delete secret variables.' });
-      await prisma.projectVariable.delete({ where: { id: variable.id } });
+      if (variable.secret && (member.role !== 'OWNER' || isApiTokenRequest(req))) {
+        return reply.status(403).send({ error: 'Secret variables must be deleted by an Owner signed in to the app.' });
+      }
+      await prisma.projectVariable.delete({ where: { id: variable.id, secret: variable.secret, updatedAt: variable.updatedAt } });
       return reply.status(204).send();
     } catch (error) { return sendError(reply, error); }
   });

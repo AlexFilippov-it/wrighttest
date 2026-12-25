@@ -37,11 +37,16 @@ function fakeBrowserHarness() {
 class FakePage {
   private currentUrl = 'about:blank';
   async goto(url: string) {
-    if (url.includes('broken')) throw new Error('navigation failed');
+    if (url.includes('broken')) throw new Error('navigation failed: synthetic-provider-diagnostic');
+    if (url.includes('redirect-fixture')) {
+      this.currentUrl = 'https://example.test/items?q=floor&code=synthetic-code#access_token=synthetic-token';
+      return;
+    }
     this.currentUrl = url;
   }
   url() { return this.currentUrl; }
   async title() { return 'Test page'; }
+  async screenshot() { return Buffer.from('synthetic screenshot'); }
   getByLabel(label: string) { return this.locator(label); }
   getByRole(_role: string, options: { name?: string }) { return this.locator(options.name ?? ''); }
   locator(selector: string) {
@@ -201,4 +206,26 @@ test('failed startup closes its context and does not leave a live session', asyn
   assert.equal(manager.activeSessionCount, 0);
   assert.equal(harness.contexts[0].closed, true);
   await manager.closeAll();
+});
+
+test('browser results mark tested pages untrusted and do not echo redirect credentials or provider failures', async () => {
+  const harness = fakeBrowserHarness();
+  const manager = new BrowserSessionManager(harness.launch);
+  try {
+    const session = await manager.start('user-a', 'project-a', 'https://example.test/redirect-fixture');
+    const navigation = await manager.navigate(session.id, 'user-a', 'project-a', 'https://example.test/redirect-fixture');
+    const snapshot = await manager.snapshot(session.id, 'user-a', 'project-a');
+    const screenshot = await manager.screenshot(session.id, 'user-a', 'project-a');
+    for (const result of [session, navigation, snapshot, screenshot]) {
+      assert.equal(result.untrustedPageContent, true);
+      assert.equal(result.url, 'https://example.test/items?q=floor');
+      assert.doesNotMatch(JSON.stringify(result), /synthetic-code|synthetic-token/);
+    }
+    assert.equal(screenshot.mimeType, 'image/jpeg');
+    await assert.rejects(manager.navigate(session.id, 'user-a', 'project-a', 'https://broken.example.test'),
+      (error: unknown) => error instanceof BrowserSessionError && error.statusCode === 422 &&
+        !error.message.includes('synthetic-provider-diagnostic'));
+  } finally {
+    await manager.closeAll();
+  }
 });

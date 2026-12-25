@@ -1,0 +1,12 @@
+/* The catalog toolbar must not truncate its heading on narrow screens. */
+@media (max-width: 767px) {
+  .wt-security-catalog .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .wt-security-catalog .ant-card-head-title { flex: 1 1 100%; }
+  .wt-security-catalog .ant-card-extra { margin-inline-start: 0; padding-block-end: 8px; max-width: 100%; }
+}
+
+/* Keep the isolated browser permission heading visible on narrow screens. */
+.wt-browser-isolation-settings .ant-card-head-title { white-space: normal; overflow-wrap: anywhere; }

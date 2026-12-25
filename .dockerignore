@@ -15,3 +15,22 @@ backend/traces
 *.log
 test-results
 .playwright-mcp
+
+# Runtime credentials and generated test data must never enter a build context.
+backend/auth-states
+backend/tmp
+backend/.env
+backend/.env.*
+backend/prisma/migrations/dev.db
+backend/prisma/migrations/dev.db-*
+frontend/.env
+frontend/.env.*
+**/node_modules
+**/.DS_Store
+.playwright-cli
+playwright-report
+output
+tmp
+/screenshots
+/traces
+.venv

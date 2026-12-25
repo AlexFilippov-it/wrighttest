@@ -18,10 +18,14 @@ const RunsPage = lazy(() => import('./pages/RunsPage'));
 const ScheduleHistoryPage = lazy(() => import('./pages/ScheduleHistoryPage'));
 const SuitesPage = lazy(() => import('./pages/SuitesPage'));
 const TestEditorPage = lazy(() => import('./pages/TestEditorPage'));
+const SharedBlocksPage = lazy(() => import('./pages/SharedBlocksPage'));
 const RunResultPage = lazy(() => import('./pages/RunResultPage'));
 const RunBatchResultPage = lazy(() => import('./pages/RunBatchResultPage'));
 const NotFoundPage = lazy(() => import('./shell/NotFoundPage'));
 const InstanceLanguagePage = lazy(() => import('./pages/InstanceLanguagePage'));
+const AiProvidersPage = lazy(() => import('./pages/AiProvidersPage'));
+const AiWorkspacePage = lazy(() => import('./pages/AiWorkspacePage'));
+const SecurityPage = lazy(() => import('./pages/SecurityPage'));
 const ConnectionsPage = lazy(() => import('./pages/ConnectionsPage'));
 const ProjectVariablesPage = lazy(() => import('./pages/ProjectVariablesPage'));
 const SuiteRunResultPage = lazy(() => import('./pages/SuiteRunResultPage'));
@@ -65,14 +69,17 @@ function LocalizedRoutes() {
         <Route element={<ProtectedRoute><AppShell /></ProtectedRoute>}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
+          <Route path="ai-workspace" element={<AiWorkspacePage />} />
           <Route path="runs" element={<RunsPage />} />
           <Route path="projects" element={<ProjectsPage />} />
           <Route path="instance/language" element={<InstanceLanguagePage />} />
+          <Route path="instance/ai-providers" element={<AiProvidersPage />} />
 
           <Route path="projects/:projectId" element={<ProjectShell />}>
             <Route index element={<Navigate to="checks" replace />} />
             <Route path="overview" element={<ProjectPage />} />
             <Route path="checks" element={<ProjectPage />} />
+            <Route path="shared-blocks" element={<SharedBlocksPage />} />
             <Route path="suites" element={<SuitesPage />} />
             <Route path="suite-runs/:suiteRunId" element={<SuiteRunResultPage />} />
             <Route path="runs" element={<ProjectPage />} />
@@ -81,6 +88,7 @@ function LocalizedRoutes() {
             <Route path="variables" element={<ProjectVariablesPage />} />
             <Route path="authentication" element={<ProjectPage />} />
             <Route path="connections" element={<ConnectionsPage />} />
+            <Route path="security" element={<SecurityPage />} />
             <Route path="alerts" element={<ProjectPage />} />
             <Route path="notifications" element={<LegacyNotificationsRedirect />} />
             <Route path="settings" element={<ProjectPage />} />

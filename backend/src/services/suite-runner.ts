@@ -291,6 +291,8 @@ export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId
   }
   const dataCaseIndex = config.dataCaseIndexes[targetTestId];
   const dataCase = dataCaseIndex === undefined ? undefined : buildDataCaseSnapshot(target.testData, dataCaseIndex);
+  const workspaceTask=suiteRun.workspaceTaskRef?await tx.aiWorkspaceTask.findUnique({where:{id:suiteRun.workspaceTaskRef},select:{workflow:true}}):null;
+  const genericWorkspace=workspaceTask?.workflow&&typeof workspaceTask.workflow==='object'&&!Array.isArray(workspaceTask.workflow)&&'kind'in workspaceTask.workflow&&workspaceTask.workflow.kind==='GENERIC';
   const nextRun = await tx.testRun.create({
     data: {
       testId: targetTestId,
@@ -298,6 +300,8 @@ export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId
       environmentId: suiteRun.environmentId,
       scheduleId: suiteRun.scheduleId,
       suiteRunId: suiteRun.id,
+      workspaceTaskRef: suiteRun.workspaceTaskRef,
+      ...(suiteRun.workspaceTaskRef&&!genericWorkspace?{variablesSnapshot:encryptRunVariablesSnapshot({projectVariables:{},environmentVariables:{},testDataVariables:{},runInputs,secretNames,sources:{}})}:{}),
       suiteOrder: nextOrder,
       ...(dataCase ? {
         dataCaseName: dataCase.dataCaseName,
@@ -367,9 +371,15 @@ export async function recoverSuiteRuns() {
   await expireSuiteHandoffs();
   const pending = await prisma.testRun.findMany({
     where: { suiteRunId: { not: null }, status: 'PENDING', suiteRun: { status: 'RUNNING' } },
-    select: { id: true, testId: true, environmentId: true }
+    select: { id: true, testId: true, environmentId: true, workspaceTaskRef:true }
   });
-  for (const run of pending) await enqueueTestRun(run);
+  for (const run of pending) {
+    // Generic Workspace recovery is lease-owned by its orchestrator, which
+    // verifies current approval and serializes independent suite children.
+    const task=run.workspaceTaskRef?await prisma.aiWorkspaceTask.findUnique({where:{id:run.workspaceTaskRef},select:{workflow:true}}):null;
+    if(task?.workflow&&typeof task.workflow==='object'&&!Array.isArray(task.workflow)&&'kind'in task.workflow&&task.workflow.kind==='GENERIC')continue;
+    await enqueueTestRun(run);
+  }
 }
 
 export async function expireSuiteHandoffs() {

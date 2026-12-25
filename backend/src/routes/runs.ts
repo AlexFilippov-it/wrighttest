@@ -4,14 +4,23 @@ import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import prisma from '../prisma';
 import { enqueueTestRun, prepareRunVariableSnapshot } from '../queue/batch-sequencer';
-import { getAccessibleProjectIds, getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
+import { getAccessibleProjectIds, getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
 import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
 import { isSecretVariableName } from '../utils/variable-context';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
-import { openArtifact, parseByteRange, resolveArtifactPath } from '../services/artifact-path';
+import { parseByteRange } from '../services/artifact-path';
+import {
+  ARTIFACT_QUARANTINED, inspectArtifact, openVerifiedArtifact, validationArtifactFilename, type ArtifactScope
+} from '../services/artifact-provenance';
+import { issueArtifactUrl, verifyArtifactTicket } from '../services/artifact-tickets';
+import {
+  collectRunSecrets, hasCredentialBrowserStep, maskRunVariables, sanitizeRunDiagnostic, sanitizeRunStepDefinition,
+  type RunVariableSnapshot
+} from '../utils/run-output-privacy';
 
 const TRACES_DIR = path.resolve(process.env.TRACES_DIR || './traces');
 const SCREENSHOTS_DIR = path.resolve(process.env.SCREENSHOTS_DIR || './screenshots');
+const QUARANTINE_REASON = 'Archived: artifact provenance could not be verified.';
 
 const RunSchema = z.object({
   environmentId: z.string().optional(),
@@ -19,77 +28,63 @@ const RunSchema = z.object({
 });
 
 export async function runRoutes(fastify: FastifyInstance) {
-  type ArtifactKind = 'screenshot' | 'trace' | 'validationTrace';
-  type ArtifactTicket = {
-    typ: 'wrighttest-artifact';
-    userId: string;
-    projectId: string;
-    kind: ArtifactKind;
-    runId?: string;
-    testId?: string;
-    index?: number;
-    filename?: string;
-  };
-
-  function issueArtifactUrl(ticket: Omit<ArtifactTicket, 'typ'>) {
-    const token = fastify.jwt.sign({ ...ticket, typ: 'wrighttest-artifact' }, { expiresIn: '5m' });
-    return `/api/artifacts?ticket=${encodeURIComponent(token)}`;
-  }
-
   fastify.get<{ Querystring: { ticket?: string } }>('/api/artifacts', async (req, reply) => {
-    let ticket: ArtifactTicket;
-    try {
-      if (!req.query.ticket) throw new Error('Missing artifact ticket');
-      ticket = fastify.jwt.verify<ArtifactTicket>(req.query.ticket);
-    } catch {
-      return reply.status(401).send({ error: 'Artifact link is invalid or expired.' });
+    reply.header('Cache-Control', 'private, no-store').header('Referrer-Policy', 'no-referrer');
+    if (isApiTokenRequest(req) || /^Bearer\s+wt[ms]_/i.test(req.headers.authorization ?? '')) {
+      return reply.status(403).send({ error: 'Artifact links are not available to API tokens.' });
     }
-    if (ticket.typ !== 'wrighttest-artifact' || !ticket.userId || !ticket.projectId ||
-      !['screenshot', 'trace', 'validationTrace'].includes(ticket.kind)) {
-      return reply.status(401).send({ error: 'Artifact link is invalid or expired.' });
-    }
+    const ticket = verifyArtifactTicket(fastify, req.query.ticket);
+    if (!ticket) return reply.status(401).send({ error: 'Artifact link is invalid or expired.' });
 
     const requestUser = (req.user as { userId?: string } | undefined)?.userId;
     if (requestUser && requestUser !== ticket.userId) {
       return reply.status(403).send({ error: 'Artifact link belongs to another user.' });
     }
 
-    let filename: string | undefined;
-    if (ticket.kind === 'validationTrace') {
-      if (!ticket.filename) return reply.status(401).send({ error: 'Artifact link is invalid or expired.' });
-      filename = ticket.filename;
-    } else {
-      if (!ticket.runId) return reply.status(401).send({ error: 'Artifact link is invalid or expired.' });
-      const run = await prisma.testRun.findUnique({
-        where: { id: ticket.runId },
-        select: { tracePath: true, screenshots: true, test: { select: { projectId: true } } }
-      });
-      if (!run || run.test.projectId !== ticket.projectId) return reply.status(404).send({ error: 'Artifact not found.' });
-      if (ticket.kind === 'trace') filename = run.tracePath ?? undefined;
-      else if (Number.isInteger(ticket.index) && ticket.index! >= 0 && Array.isArray(run.screenshots)) {
-        const value = run.screenshots[ticket.index!];
-        filename = typeof value === 'string' ? value : undefined;
-      }
-    }
-
-    if (!filename) return reply.status(404).send({ error: 'Artifact not found.' });
+    let viewerOnly: boolean;
     try {
-      await requireProjectRole(ticket.projectId, ticket.userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      const access = await requireProjectRole(ticket.projectId, ticket.userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      viewerOnly = access.member.role === 'VIEWER';
     } catch {
       return reply.status(403).send({ error: 'Project access is no longer available.' });
     }
 
+    let scope: ArtifactScope | undefined;
+    if (ticket.kind === 'validationTrace') {
+      // Validation can use environment-backed credentials and is an editing
+      // operation; do not honor a saved ticket after a downgrade to Viewer.
+      if (viewerOnly) return reply.status(403).send({ error: 'Project access is no longer available.' });
+      scope = {
+        kind: ticket.kind, projectId: ticket.projectId, userId: ticket.userId, validationId: ticket.validationId,
+        filename: validationArtifactFilename(ticket.validationId)
+      };
+    } else {
+      const run = await prisma.testRun.findUnique({
+        where: { id: ticket.runId },
+        select: {
+          tracePath: true, screenshots: true, runMode: true, environmentId: true, stepsSnapshot: true,
+          variablesSnapshot: true, traceUnavailableReason: true,
+          environment: { select: { projectId: true, variables: true } },
+          test: { select: { projectId: true, useProjectAuthentication: true, steps: true } }
+        }
+      });
+      if (!run || run.test.projectId !== ticket.projectId) return reply.status(404).send({ error: 'Artifact not found.' });
+      if (await artifactUnavailableReason(run, viewerOnly)) return reply.status(404).send({ error: 'Artifact not found.' });
+      if (ticket.kind === 'trace' && run.tracePath) {
+        scope = { kind: ticket.kind, projectId: ticket.projectId, runId: ticket.runId, filename: run.tracePath };
+      } else if (ticket.kind === 'screenshot' && Array.isArray(run.screenshots)) {
+        const value = run.screenshots[ticket.index];
+        if (typeof value === 'string') {
+          scope = { kind: ticket.kind, projectId: ticket.projectId, runId: ticket.runId, index: ticket.index, filename: value };
+        }
+      }
+    }
+
+    if (!scope) return reply.status(404).send({ error: 'Artifact not found.' });
     const root = ticket.kind === 'screenshot' ? SCREENSHOTS_DIR : TRACES_DIR;
-    let artifact: Awaited<ReturnType<typeof openArtifact>>;
-    try {
-      artifact = await openArtifact(root, filename);
-    } catch {
-      return reply.status(404).send({ error: 'Artifact not found.' });
-    }
-    if (artifact.size <= 0) {
-      await artifact.handle.close();
-      return reply.status(404).send({ error: 'Artifact not found.' });
-    }
+    const verified = await openVerifiedArtifact(root, scope, ticket.artifactId);
+    if (verified.status !== 'verified') return reply.status(404).send({ error: 'Artifact not found.' });
+    const { artifact } = verified;
 
     const range = parseByteRange(req.headers.range, artifact.size);
     reply.header('Cache-Control', 'private, no-store')
@@ -113,20 +108,63 @@ export async function runRoutes(fastify: FastifyInstance) {
     return reply.send(artifact.handle.createReadStream({ start, end, autoClose: true }));
   });
 
-  function maskSecretVariables(value: unknown) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
-    return Object.fromEntries(Object.entries(value).map(([name, variable]) => [
-      name,
-      isSecretVariableName(name) ? '••••••' : variable
-    ]));
+  function parseVariableSnapshot(value: string | null): RunVariableSnapshot | undefined {
+    if (!value) return undefined;
+    try {
+      const decoded = decryptRunVariablesSnapshot(value);
+      if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) return decoded as RunVariableSnapshot;
+    } catch { /* fail closed without including encrypted data or parser errors */ }
+    return undefined;
   }
 
-  function safeVariableSnapshot(value: string | null) {
-    if (!value) return undefined;
-    const snapshot = decryptRunVariablesSnapshot(value) as {
-      projectVariables?: Record<string, unknown>; environmentVariables?: Record<string, unknown>;
-      testDataVariables?: Record<string, unknown>; runInputs?: Record<string, unknown>; secretNames?: string[]; sources?: Record<string, string>;
-    };
+  type ArtifactRun = {
+    runMode: string;
+    environmentId: string | null;
+    stepsSnapshot: Prisma.JsonValue | null;
+    variablesSnapshot: string | null;
+    traceUnavailableReason: string | null;
+    environment: { projectId: string; variables: Prisma.JsonValue } | null;
+    test: { projectId: string; useProjectAuthentication: boolean; steps: Prisma.JsonValue };
+  };
+
+  function wrongEnvironment(run: ArtifactRun) {
+    return Boolean(run.environment && run.environment.projectId !== run.test.projectId);
+  }
+
+  function runSteps(run: ArtifactRun): unknown[] {
+    const snapshot = run.stepsSnapshot as { steps?: unknown[] } | null;
+    return Array.isArray(snapshot?.steps) ? snapshot.steps : Array.isArray(run.test.steps) ? run.test.steps : [];
+  }
+
+  async function artifactUnavailableReason(
+    run: ArtifactRun, viewerOnly: boolean, snapshot = parseVariableSnapshot(run.variablesSnapshot)
+  ): Promise<string | undefined> {
+    if (wrongEnvironment(run)) return 'The run environment is unavailable in this project.';
+    if (run.runMode === 'AUTH_REFRESH') return 'Artifacts are omitted for authentication refresh runs.';
+    if ((run.variablesSnapshot && !snapshot) || collectRunSecrets(snapshot ?? {}).length ||
+        snapshot?.secretNames?.length || runSteps(run).some(hasCredentialBrowserStep) ||
+        /omitted/i.test(run.traceUnavailableReason ?? '')) {
+      return 'Artifacts are omitted for runs that may contain secret values.';
+    }
+    if (viewerOnly && (
+      run.environmentId || Object.keys(snapshot?.projectVariables ?? {}).length ||
+      Object.keys(snapshot?.environmentVariables ?? {}).length
+    )) return 'Viewer access excludes artifacts that may expose environment or project variables.';
+
+    // Legacy runs lack a marker saying whether a saved state was loaded.
+    // Suppress identifiable historical artifacts if an enabled profile exists.
+    if (run.test.useProjectAuthentication && run.environmentId) {
+      const profile = await prisma.projectAuthState.findUnique({
+        where: { projectId_environmentId: { projectId: run.test.projectId, environmentId: run.environmentId } },
+        select: { enabled: true }
+      });
+      if (profile?.enabled) return 'Artifacts are omitted for runs that may use saved authentication.';
+    }
+    return undefined;
+  }
+
+  function safeVariableSnapshot(snapshot: RunVariableSnapshot | undefined, metadataOnly: boolean, secrets: readonly string[]) {
+    if (!snapshot) return undefined;
     const secretNames = new Set(snapshot.secretNames ?? []);
     const items = [
       ...Object.entries(snapshot.projectVariables ?? {}).map(([name, item]) => ({ name, value: item, source: 'project' })),
@@ -138,19 +176,19 @@ export async function runRoutes(fastify: FastifyInstance) {
     for (const item of items) deduped.set(item.name, item);
     return [...deduped.values()].map(({ name, value: itemValue, source }) => {
       const secret = secretNames.has(name) || isSecretVariableName(name);
+      const hideValue = secret || (metadataOnly && (source === 'project' || source === 'environment' || source === 'runInput'));
       return {
-        name,
+        name: sanitizeRunDiagnostic(name, secrets),
         source,
         type: itemValue === null ? 'null' : Array.isArray(itemValue) || typeof itemValue === 'object' ? 'json' : typeof itemValue,
         secret,
-        ...(!secret ? { value: itemValue } : {})
+        ...(!hideValue ? { value: sanitizeRunDiagnostic(itemValue, secrets) } : {})
       };
     });
   }
 
-  async function buildTraceMetadata(run: {
+  async function buildTraceMetadata(req: Parameters<typeof issueArtifactUrl>[1], run: {
     id: string;
-    testId: string;
     projectId: string;
     userId: string;
     tracePath: string | null;
@@ -165,20 +203,22 @@ export async function runRoutes(fastify: FastifyInstance) {
       };
     }
 
-    try {
-      await resolveArtifactPath(TRACES_DIR, run.tracePath);
-      const downloadUrl = issueArtifactUrl({ userId: run.userId, projectId: run.projectId, kind: 'trace', runId: run.id });
-      return {
-        available: true,
-        downloadUrl,
-        viewerUrl: `/trace-viewer/?trace=${encodeURIComponent(downloadUrl)}`
-      };
-    } catch {
-      return {
-        available: false,
-        reason: run.traceUnavailableReason ?? 'Trace file is missing or could not be read.'
-      };
+    const proof = await inspectArtifact(TRACES_DIR, { projectId: run.projectId, kind: 'trace', runId: run.id, filename: run.tracePath });
+    if (proof.status === 'quarantined') {
+      return { available: false, reason: QUARANTINE_REASON, unavailableReason: ARTIFACT_QUARANTINED };
     }
+    if (proof.status !== 'verified') {
+      return { available: false, reason: run.traceUnavailableReason ?? 'Trace file is missing or could not be read.' };
+    }
+    const downloadUrl = issueArtifactUrl(fastify, req, {
+      userId: run.userId, projectId: run.projectId, kind: 'trace', runId: run.id, artifactId: proof.artifactId
+    });
+    if (!downloadUrl) return { available: true };
+    return {
+      available: true,
+      downloadUrl,
+      viewerUrl: `/trace-viewer/?trace=${encodeURIComponent(downloadUrl)}`
+    };
   }
 
   fastify.post<{ Params: { id: string } }>('/tests/:id/run', async (req, reply) => {
@@ -377,42 +417,126 @@ export async function runRoutes(fastify: FastifyInstance) {
 
     if (!run) return reply.status(404).send({ error: 'Run not found' });
     const { userId } = getAuthUser(req);
+    let viewerOnly: boolean;
     try {
-      await requireProjectRole(run.test.project.id, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      const access = await requireProjectRole(run.test.project.id, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      viewerOnly = access.member.role === 'VIEWER';
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
-    const { variablesSnapshot: _variablesSnapshot, tracePath: _tracePath, ...publicRun } = run;
-    const screenshotNames = Array.isArray(run.screenshots) ? run.screenshots : [];
-    const screenshotUrls = await Promise.all(screenshotNames.map(async (filename, index) => {
-      if (typeof filename !== 'string') return '';
-      try {
-        await resolveArtifactPath(SCREENSHOTS_DIR, filename);
-        return issueArtifactUrl({ userId, projectId: run.test.project.id, kind: 'screenshot', runId: run.id, index });
-      } catch {
-        return '';
+    reply.header('Cache-Control', 'private, no-store');
+    const metadataOnly = viewerOnly || isApiTokenRequest(req);
+    const quarantined = wrongEnvironment(run);
+    const snapshot = quarantined ? undefined : parseVariableSnapshot(run.variablesSnapshot);
+    const snapshotUnreadable = Boolean(run.variablesSnapshot && !snapshot);
+    const secrets = collectRunSecrets(snapshot ?? {}, metadataOnly);
+    if (run.environment && !quarantined) {
+      secrets.push(...collectRunSecrets({ environmentVariables: run.environment.variables as Record<string, unknown> }, metadataOnly));
+      secrets.sort((a, b) => b.length - a.length);
+    }
+    const {
+      variablesSnapshot: _variablesSnapshot, runInputsSnapshot: _runInputsSnapshot,
+      tracePath: _tracePath, environment: _environment, stepsSnapshot: _stepsSnapshot,
+      test: _test, screenshots: _screenshots, stepResults: _stepResults,
+      dataCaseVariables: _dataCaseVariables, traceUnavailableReason: _traceUnavailableReason,
+      schedule: _schedule, ...publicRun
+    } = run;
+    const screenshotNames = quarantined || !Array.isArray(run.screenshots) ? [] : run.screenshots;
+    const blockedArtifacts = run.tracePath || screenshotNames.length
+      ? await artifactUnavailableReason(run, viewerOnly, snapshot) : undefined;
+    const screenshotUrls: Array<string | undefined> = [];
+    let screenshotCount = 0;
+    let quarantinedScreenshotCount = 0;
+    const projectId = run.test.project.id;
+    if (!blockedArtifacts && !quarantined) {
+      // Limit simultaneous file opens for long Checks, retaining original slots
+      // when a legacy/invalid entry is interleaved with verified screenshots.
+      for (let offset = 0; offset < screenshotNames.length; offset += 8) {
+        await Promise.all(screenshotNames.slice(offset, offset + 8).map(async (filename, position) => {
+          const index = offset + position;
+          if (typeof filename !== 'string') {
+            quarantinedScreenshotCount++;
+            return;
+          }
+          const proof = await inspectArtifact(SCREENSHOTS_DIR, { projectId, kind: 'screenshot', runId: run.id, index, filename });
+          if (proof.status === 'quarantined') quarantinedScreenshotCount++;
+          if (proof.status !== 'verified') return;
+          screenshotCount++;
+          screenshotUrls[index] = issueArtifactUrl(fastify, req, {
+            userId, projectId, kind: 'screenshot', runId: run.id, index, artifactId: proof.artifactId
+          });
+        }));
       }
-    }));
-    const stepResults = Array.isArray(run.stepResults) ? run.stepResults.map((stepResult) => {
+    }
+    const stepResults = quarantined || snapshotUnreadable ? [] : Array.isArray(run.stepResults) ? run.stepResults.map((stepResult) => {
       if (!stepResult || typeof stepResult !== 'object' || Array.isArray(stepResult)) return stepResult;
-      const result = stepResult as Record<string, unknown>;
+      const result = {...stepResult as Record<string, unknown>};
+      // V2 live healing evidence is internal, served only via human-scoped
+      // diagnostics with candidate/owner checks; never ordinary Run/API/MCP.
+      delete result.smartHealingBaseline;
+      if(result.locatorRepairObservation&&typeof result.locatorRepairObservation==='object'&&(result.locatorRepairObservation as {version?:number}).version===2)delete result.locatorRepairObservation;
       const screenshotIndex = screenshotNames.findIndex((name) => name === result.screenshot);
       return {
-        ...result,
-        ...(screenshotIndex >= 0 && screenshotUrls[screenshotIndex] ? { screenshot: screenshotUrls[screenshotIndex] } : { screenshot: null })
+        ...sanitizeRunDiagnostic(result, secrets) as Record<string, unknown>,
+        screenshot: screenshotIndex >= 0 ? screenshotUrls[screenshotIndex] ?? null : null
       };
-    }) : run.stepResults;
+    }) : [];
+    const storedStepSnapshot = run.stepsSnapshot as { steps?: unknown[]; groups?: unknown[] } | null;
+    const stepsSnapshot = Array.isArray(storedStepSnapshot?.steps) ? {
+      steps: storedStepSnapshot.steps.map((item) => sanitizeRunStepDefinition(item, secrets)),
+      groups: sanitizeRunDiagnostic(storedStepSnapshot.groups ?? [], secrets)
+    } : undefined;
+    const trace = blockedArtifacts || quarantined
+      ? { available: false, reason: blockedArtifacts ?? 'The run environment is unavailable in this project.' }
+      : await buildTraceMetadata(req, {
+          ...run,
+          traceUnavailableReason: sanitizeRunDiagnostic(run.traceUnavailableReason, secrets) as string | null,
+          projectId, userId
+        });
+    const { unavailableReason: traceUnavailableReason, ...traceMetadata } = trace;
+    const quarantinedArtifactCount = quarantinedScreenshotCount + (traceUnavailableReason === ARTIFACT_QUARANTINED ? 1 : 0);
+    const artifactStatus = quarantinedArtifactCount > 0 ? 'quarantined'
+      : blockedArtifacts || quarantined ? 'restricted' : screenshotCount || trace.available ? 'available' : 'none';
+    const protectedNames = [...(snapshot?.secretNames ?? [])];
+    if (metadataOnly) {
+      for (const [name, source] of Object.entries(snapshot?.sources ?? {})) {
+        if (source === 'project' || source === 'environment') protectedNames.push(name);
+      }
+    }
     return {
       ...publicRun,
+      error: quarantined || snapshotUnreadable
+        ? 'Execution details are unavailable.'
+        : sanitizeRunDiagnostic(run.error, secrets),
+      test: {
+        id: run.test.id,
+        name: sanitizeRunDiagnostic(run.test.name, secrets),
+        device: run.test.device,
+        projectId: run.test.projectId,
+        project: { id: run.test.project.id, name: run.test.project.name },
+        steps: Array.isArray(run.test.steps) ? run.test.steps.map((item) => sanitizeRunStepDefinition(item, secrets)) : []
+      },
+      stepsSnapshot,
+      schedule: run.schedule?.projectId === run.test.projectId ? { id: run.schedule.id, name: run.schedule.name } : null,
       screenshots: screenshotUrls.filter(Boolean),
+      screenshotCount,
+      artifactStatus,
+      quarantinedArtifactCount,
+      traceUnavailableReason,
+      screenshotUnavailableReason: quarantinedScreenshotCount > 0 ? ARTIFACT_QUARANTINED : undefined,
       stepResults,
-      dataCaseVariables: maskSecretVariables(run.dataCaseVariables),
-      variableSnapshot: safeVariableSnapshot(run.variablesSnapshot),
-      environment: run.environment ? {
-        ...run.environment,
-        variables: maskSecretVariables(run.environment.variables)
-      } : run.environment,
-      trace: await buildTraceMetadata({ ...run, testId: run.testId, projectId: run.test.project.id, userId })
+      dataCaseVariables: quarantined || snapshotUnreadable ? null : maskRunVariables(run.dataCaseVariables, protectedNames, secrets),
+      variableSnapshot: safeVariableSnapshot(snapshot, metadataOnly, secrets),
+      environmentId: quarantined ? null : run.environmentId,
+      environment: run.environment && !quarantined ? {
+        id: run.environment.id,
+        name: run.environment.name,
+        projectId: run.environment.projectId,
+        variables: metadataOnly
+          ? Object.fromEntries(Object.keys(run.environment.variables as object ?? {}).map((name) => [name, '••••••']))
+          : maskRunVariables(run.environment.variables, [], secrets)
+      } : null,
+      trace: traceMetadata
     };
   });
 

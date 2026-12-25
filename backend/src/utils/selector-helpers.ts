@@ -1,6 +1,7 @@
 import type { Page } from 'playwright';
 import type { Step } from '../types/step';
 import { resolveLocator } from './locator';
+import { isSmartLocator, smartLocatorCount } from './smart-locator';
 import { deriveSelectorCandidates } from './selector-variants';
 
 export const PRIMARY_SELECTOR_WAIT_MS = 2000;
@@ -80,7 +81,7 @@ export function stripLeadingScope(selector: string) {
 
 export function scopedVariants(selector: string) {
   const normalized = selector.trim();
-  if (!normalized || normalized.startsWith('page.') || normalized.startsWith('//') || normalized.startsWith('(')) {
+  if (!normalized || isSmartLocator(normalized) || normalized.startsWith('page.') || normalized.startsWith('//') || normalized.startsWith('(')) {
     return [];
   }
 
@@ -90,6 +91,8 @@ export function scopedVariants(selector: string) {
 }
 
 export function buildActionCandidates(step: Step, action: TargetAction) {
+  // A stale or ambiguous discovered element never falls back to another target.
+  if (isSmartLocator(step.selector)) return [step.selector];
   const base = dedupe([
     step.selector ?? '',
     ...(step.selectorCandidates ?? [])
@@ -101,17 +104,18 @@ export function buildActionCandidates(step: Step, action: TargetAction) {
   return dedupe([...base, ...derived, ...scoped]);
 }
 
-export async function waitForUniqueSelector(page: Page, selector: string, timeoutMs = PRIMARY_SELECTOR_WAIT_MS) {
+export async function waitForUniqueSelector(page: Page, selector: string, timeoutMs = PRIMARY_SELECTOR_WAIT_MS, requireVisible=false) {
   const startedAt = Date.now();
   let lastCount = 0;
   let lastError: string | null = null;
 
   while (Date.now() - startedAt <= timeoutMs) {
     try {
-      lastCount = await resolveLocator(page, selector).count();
+      lastCount = isSmartLocator(selector) ? await smartLocatorCount(page, selector) : await resolveLocator(page, selector).count();
       lastError = null;
       if (lastCount === 1) {
-        return { count: 1, error: null };
+        if(!requireVisible||await resolveLocator(page,selector).isVisible())return { count: 1, error: null };
+        lastCount=0;lastError='Unique selector is not visible yet.';
       }
     } catch (error) {
       lastCount = 0;

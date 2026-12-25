@@ -10,6 +10,7 @@ datasource db {
 model Project {
   id                  String                @id @default(cuid())
   name                String
+  description         String?
   createdAt           DateTime              @default(now())
   updatedAt           DateTime              @updatedAt
   tests               Test[]
@@ -22,6 +23,10 @@ model Project {
   authStates          ProjectAuthState[]
   databaseConnections DatabaseConnection[]
   variables           ProjectVariable[]
+  sharedBlocks        SharedBlock[]
+  workspaceProjectTurns AiWorkspaceProjectTurn[]
+  securityAiProviderId String?
+  securityAiProvider AiProvider? @relation("SecurityAiOverride", fields:[securityAiProviderId], references:[id], onDelete:Restrict)
 }
 
 model User {
@@ -31,6 +36,8 @@ model User {
   createdAt    DateTime        @default(now())
   memberships  ProjectMember[]
   apiTokens    ApiToken[]
+  workspaceBootstraps AiWorkspaceBootstrapIntent[]
+  workspaceProjectTurns AiWorkspaceProjectTurn[]
 }
 
 model ApiToken {
@@ -43,15 +50,22 @@ model ApiToken {
   lastUsedAt  DateTime?
   expiresAt   DateTime?
   revokedAt   DateTime?
+  profile     String    @default("GENERAL")
+  securityProjectId String?
+  securityEnvironmentId String?
+  securityEnvironment Environment? @relation(fields:[securityProjectId,securityEnvironmentId], references:[projectId,id], onDelete:Cascade, onUpdate:Restrict)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, revokedAt])
+  @@index([securityProjectId,securityEnvironmentId,profile])
 }
 
 model InstanceSettings {
   id           Int      @id @default(1)
   activeLocale String   @default("en")
+  defaultAiProviderId String?
+  defaultAiProvider AiProvider? @relation("DefaultAiProvider", fields:[defaultAiProviderId], references:[id], onDelete:SetNull)
   updatedAt    DateTime @updatedAt
 }
 
@@ -82,12 +96,14 @@ model Test {
   runBatches               TestRunBatch[]
   schedules                Schedule[]
   authProfiles             ProjectAuthState[] @relation("AuthCheck")
+  workspaceLocatorRepairs  AiWorkspaceLocatorRepair[]
 }
 
 model TestRun {
   id                     String            @id @default(cuid())
   status                 RunStatus         @default(PENDING)
   runMode                RunMode           @default(NORMAL)
+  workspaceTaskRef       String?
   startedAt              DateTime          @default(now())
   finishedAt             DateTime?
   durationMs             Int?
@@ -96,6 +112,7 @@ model TestRun {
   traceUnavailableReason String?
   screenshots            Json              @default("[]")
   stepResults            Json              @default("[]")
+  stepsSnapshot          Json?
   dataCaseName           String?
   dataCaseIndex          Int?
   dataCaseVariables      Json?
@@ -122,6 +139,36 @@ model TestRun {
   @@unique([suiteRunId, suiteOrder])
   @@index([authStateId])
   @@index([suiteRunId, suiteOrder])
+}
+
+model SharedBlock {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  description String   @default("")
+  steps       Json
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  versions    SharedBlockVersion[]
+
+  @@unique([projectId, name])
+  @@index([projectId, updatedAt])
+}
+
+model SharedBlockVersion {
+  id            String   @id @default(cuid())
+  sharedBlockId String
+  version       Int
+  name          String
+  description   String   @default("")
+  steps         Json
+  createdAt     DateTime @default(now())
+  sharedBlock   SharedBlock @relation(fields: [sharedBlockId], references: [id], onDelete: Cascade)
+
+  @@unique([sharedBlockId, version])
+  @@index([sharedBlockId, createdAt])
 }
 
 model TestRunBatch {
@@ -159,6 +206,7 @@ model Suite {
 }
 
 model SuiteRun {
+  workspaceTaskRef String?
   id               String             @id @default(cuid())
   suiteId          String?
   projectId        String
@@ -188,6 +236,9 @@ model SuiteRun {
 }
 
 model Schedule {
+  timezone      String?
+  workspaceTaskRef String?
+  workspaceActivation Json?
   id            String       @id @default(cuid())
   name          String
   cron          String
@@ -212,12 +263,165 @@ model Environment {
   projectId  String
   project    Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
   variables  Json               @default("{}")
+  baseUrl    String?
   tests      Test[]
   runs       TestRun[]
   schedules  Schedule[]
   authStates ProjectAuthState[]
+  securityConfiguration SecurityConfiguration?
+  browserIsolationConfiguration BrowserIsolationConfiguration?
+  securityEndpoints SecurityEndpoint[]
+  securityReadTokens ApiToken[]
+  securityAiAnalyses SecurityAiAnalysis[]
+  aiWorkspaceSessions AiWorkspaceSession[]
+  workspaceLocatorRepairs AiWorkspaceLocatorRepair[]
   createdAt  DateTime           @default(now())
   updatedAt  DateTime           @updatedAt
+
+  @@unique([projectId, id])
+}
+
+/// Declarative configuration only; not connected to Check or worker execution.
+model SecurityConfiguration {
+  projectId                String
+  environmentId            String
+  enabled                  Boolean  @default(false)
+  collectTraffic           Boolean  @default(false)
+  sessionCookieNames       String[] @default([])
+  origins                  String[] @default([])
+  expiresAt                DateTime?
+  projectConcurrency       Int      @default(1)
+  originConcurrency        Int      @default(1)
+  projectRequestsPerMinute Int      @default(10)
+  originRequestsPerMinute  Int      @default(5)
+  requestBudget            Int      @default(20)
+  runTimeoutMs             Int      @default(60000)
+  requestTimeoutMs         Int      @default(5000)
+  revision                 Int      @default(1)
+  updatedById              String
+  updatedAt                DateTime @updatedAt
+
+  environment Environment @relation(fields: [projectId, environmentId], references: [projectId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([projectId, environmentId])
+}
+
+/// Owner-approved, environment-scoped permission for isolated AI browser checks.
+/// A separate operator-controlled runtime is still required; no target is contacted by the settings API.
+model BrowserIsolationConfiguration {
+  projectId                String
+  environmentId            String
+  enabled                  Boolean  @default(false)
+  origins                  String[] @default([])
+  dependencyOrigins        String[] @default([])
+  expiresAt                DateTime?
+  requestBudget            Int      @default(20)
+  requestTimeoutMs         Int      @default(5000)
+  runTimeoutMs             Int      @default(60000)
+  maxConcurrency           Int      @default(1)
+  allowSavedAuthentication Boolean  @default(false)
+  revision                 Int      @default(1)
+  updatedById              String
+  updatedAt                DateTime @updatedAt
+  environment Environment @relation(fields: [projectId, environmentId], references: [projectId, id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([projectId, environmentId])
+}
+
+model SecurityEndpoint {
+  id             String   @id @default(cuid())
+  projectId      String
+  environmentId  String
+  origin         String
+  method         String
+  path           String
+  sources        String[] @default([])
+  checkIds       String[] @default([])
+  lastObservedAt DateTime?
+  createdAt      DateTime @default(now())
+  environment Environment @relation(fields: [projectId, environmentId], references: [projectId, id], onDelete: Cascade, onUpdate: Restrict)
+  observations SecurityObservation[]
+  results SecurityResult[]
+  findings SecurityFinding[]
+  @@unique([projectId, environmentId, origin, method, path])
+  @@index([projectId, environmentId, lastObservedAt])
+}
+
+model SecurityObservation {
+  id         String   @id @default(cuid())
+  endpointId String
+  runId      String
+  checkId    String
+  metadata   Json
+  observedAt DateTime @default(now())
+  endpoint SecurityEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  results SecurityResult[]
+  @@unique([endpointId, runId])
+  @@index([endpointId, observedAt])
+}
+
+model SecurityResult {
+  id         String   @id @default(cuid())
+  endpointId String
+  runId      String?
+  observationId String?
+  observedAt DateTime?
+  category   String
+  ruleId     String
+  status     String
+  evidence   Json
+  createdAt  DateTime @default(now())
+  endpoint SecurityEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
+  observation SecurityObservation? @relation(fields:[observationId],references:[id],onDelete:SetNull)
+  findingLast SecurityFinding[] @relation("FindingLastResult")
+  findingFail SecurityFinding[] @relation("FindingFailResult")
+  findingPass SecurityFinding[] @relation("FindingPassResult")
+  findingEvents SecurityFindingEvent[]
+  @@index([endpointId, createdAt])
+  @@index([endpointId, ruleId, observedAt, createdAt])
+}
+
+model SecurityFinding {
+  id String @id @default(cuid())
+  endpointId String
+  ruleId String
+  severity String
+  status String @default("DETECTED")
+  firstDetectedAt DateTime
+  lastDetectedAt DateTime
+  occurrences Int @default(1)
+  lastFailRunId String
+  lastResultId String?
+  lastFailResultId String?
+  latestPassResultId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  endpoint SecurityEndpoint @relation(fields:[endpointId],references:[id],onDelete:Cascade)
+  lastResult SecurityResult? @relation("FindingLastResult",fields:[lastResultId],references:[id],onDelete:SetNull)
+  lastFailResult SecurityResult? @relation("FindingFailResult",fields:[lastFailResultId],references:[id],onDelete:SetNull)
+  latestPassResult SecurityResult? @relation("FindingPassResult",fields:[latestPassResultId],references:[id],onDelete:SetNull)
+  events SecurityFindingEvent[]
+  @@unique([endpointId,ruleId])
+  @@index([endpointId,status])
+}
+
+model SecurityFindingEvent {
+  id String @id @default(cuid())
+  findingId String
+  type String
+  fromStatus String?
+  toStatus String
+  reason String
+  resultId String?
+  actorId String?
+  failRunId String?
+  occurredAt DateTime
+  createdAt DateTime @default(now())
+  finding SecurityFinding @relation(fields:[findingId],references:[id],onDelete:Cascade)
+  result SecurityResult? @relation(fields:[resultId],references:[id],onDelete:SetNull)
+  @@unique([findingId,failRunId])
+  @@index([findingId,createdAt])
+  @@index([occurredAt])
 }
 
 model ProjectVariable {
@@ -380,4 +584,182 @@ enum DatabaseAccessMode {
 enum DatabaseCheckStatus {
   CONNECTED
   FAILED
+}
+
+model AiProvider {
+  id String @id @default(cuid())
+  name String
+  preset String
+  baseUrl String
+  model String
+  encryptedApiKey String?
+  timeoutMs Int @default(60000)
+  maxTokens Int @default(2048)
+  revision Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  defaults InstanceSettings[] @relation("DefaultAiProvider")
+  projectOverrides Project[] @relation("SecurityAiOverride")
+}
+
+model SecurityAiAnalysis {
+  id String @id @default(cuid())
+  projectId String
+  environmentId String
+  environment Environment @relation(fields:[projectId,environmentId], references:[projectId,id], onDelete:Cascade, onUpdate:Restrict)
+  initiatedById String
+  providerId String
+  providerName String
+  model String
+  destination String
+  status String @default("RUNNING")
+  contextOffset Int
+  endpointCount Int
+  contextVersion String
+  requestKey String?
+  requestFingerprint String?
+  result Json?
+  errorCode String?
+  providerStatus Int?
+  providerCode String?
+  providerParam String?
+  createdAt DateTime @default(now())
+  deadlineAt DateTime
+  finishedAt DateTime?
+  @@unique([projectId,environmentId,initiatedById,requestKey], map:"SecurityAiAnalysis_idempotency_key")
+  @@index([projectId,environmentId,createdAt])
+  @@index([status,deadlineAt])
+}
+
+// Project-only conversation is independent of executable environment sessions.
+model AiWorkspaceProjectTurn {
+  id String @id @default(cuid())
+  projectId String
+  ownerId String
+  project Project @relation(fields:[projectId],references:[id],onDelete:Cascade)
+  owner User @relation(fields:[ownerId],references:[id],onDelete:Cascade)
+  requestKey String
+  prompt String
+  answer String?
+  draft Json?
+  draftVersion String?
+  checkId String?
+  runRequested Boolean @default(false)
+  status String @default("PENDING")
+  errorCode String?
+  providerId String
+  providerRevision Int
+  destination String
+  rememberContext Boolean @default(false)
+  deadlineAt DateTime
+  createdAt DateTime @default(now())
+  @@unique([projectId,ownerId,requestKey], map:"AiWorkspaceProjectTurn_request_key")
+  @@index([projectId,ownerId,createdAt], map:"AiWorkspaceProjectTurn_history")
+}
+
+model AiWorkspaceSession {
+  id String @id @default(cuid())
+  projectId String
+  environmentId String
+  ownerId String
+  environment Environment @relation(fields:[projectId,environmentId],references:[projectId,id],onDelete:Cascade,onUpdate:Restrict)
+  title String
+  providerId String?
+  contextConsent Json?
+  tasks AiWorkspaceTask[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([projectId,environmentId,ownerId,updatedAt], map:"AiWorkspaceSession_projectId_environmentId_ownerId_updatedAt_id")
+}
+
+model AiWorkspaceTask {
+  id String @id @default(cuid())
+  sessionId String
+  session AiWorkspaceSession @relation(fields:[sessionId],references:[id],onDelete:Cascade)
+  requestKey String
+  actorId String
+  prompt String
+  targetUrl String
+  expectedStatus Int
+  scopeRevision Int
+  providerId String
+  providerRevision Int
+  providerName String
+  model String
+  destination String
+  language String
+  contextConsentRequired Boolean @default(false)
+  status String @default("PLANNING")
+  workflow Json?
+  suiteId String?
+  suiteRunId String?
+  scheduleId String?
+  plan Json?
+  planVersion String?
+  steps Json @default("[]")
+  checkId String?
+  runId String? @unique
+  report Json?
+  errorCode String?
+  modelCalls Int @default(0)
+  leaseToken String?
+  leaseUntil DateTime?
+  deadlineAt DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([sessionId,requestKey])
+  @@index([sessionId,createdAt])
+  @@index([status,leaseUntil])
+}
+
+
+model AiWorkspaceBootstrapIntent {
+  id              String   @id @default(cuid())
+  actorId         String
+  actor           User     @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  requestKey      String
+  kind            String
+  projectId       String?
+  projectName     String
+  environmentName String
+  baseUrl         String?
+  browserApproval Json?
+  planVersion     String
+  status          String   @default("AWAITING_CONFIRMATION")
+  expiresAt       DateTime
+  resultProjectId String?
+  resultEnvironmentId String?
+  resultSessionId String?
+  createdAt       DateTime @default(now())
+
+  @@unique([actorId, requestKey])
+  @@index([actorId, expiresAt])
+}
+
+// A locator-only inverse patch and complete definition fingerprint preserve
+// the previous Check version without copying potentially sensitive test data.
+model AiWorkspaceLocatorRepair {
+  id           String @id @default(cuid())
+  projectId    String
+  environmentId String
+  environment  Environment @relation(fields:[projectId,environmentId],references:[projectId,id],onDelete:Cascade,onUpdate:Restrict)
+  checkId      String
+  check        Test @relation(fields:[checkId],references:[id],onDelete:Cascade)
+  sourceRunId  String
+  actorId      String
+  stepIndex    Int
+  before       String
+  after        String
+  beforeVersion String
+  evidenceDigest String?
+  appliedVersion String?
+  planVersion  String
+  scopeRevision Int
+  status       String @default("PROPOSED")
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  appliedAt    DateTime?
+  rolledBackAt DateTime?
+  @@index([projectId,environmentId,checkId,createdAt],map:"AiWorkspaceLocatorRepair_scope_check_created_idx")
+  @@index([sourceRunId,actorId])
 }

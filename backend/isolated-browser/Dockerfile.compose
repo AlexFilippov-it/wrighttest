@@ -1,0 +1,30 @@
+FROM mcr.microsoft.com/playwright:v1.61.0-jammy@sha256:264136758e43332108f6420f82c47f639f619ca65301065ceade677763f477ec AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY backend/package.json ./backend/package.json
+COPY shared/ ./shared/
+RUN npm ci --workspace=backend --ignore-scripts
+
+FROM mcr.microsoft.com/playwright:v1.61.0-jammy@sha256:264136758e43332108f6420f82c47f639f619ca65301065ceade677763f477ec AS browser
+ARG VERSION=dev
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.title="WrightTest isolated browser" org.opencontainers.image.version="$VERSION" org.opencontainers.image.revision="$VCS_REF" org.opencontainers.image.source="https://github.com/AlexFilippov-it/wrighttest"
+WORKDIR /runtime
+COPY --from=deps --chown=1000:1000 /app/node_modules/playwright /runtime/node_modules/playwright
+COPY --from=deps --chown=1000:1000 /app/node_modules/playwright-core /runtime/node_modules/playwright-core
+COPY --chown=1000:1000 backend/isolated-browser/compose-protocol.cjs backend/isolated-browser/compose-browser.cjs backend/isolated-browser/compose-browser-job.cjs backend/isolated-browser/sandbox-check.cjs /runtime/
+RUN node -e "if(require('playwright/package.json').version!=='1.61.0')process.exit(1)" && install -d -o 1000 -g 1000 -m 0700 /run/wt-browser-control /run/wt-proxy
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright HOME=/tmp LANG=C.UTF-8
+USER 1000:1000
+ENTRYPOINT ["node","/runtime/compose-browser.cjs"]
+
+FROM node:20-alpine AS gateway
+ARG VERSION=dev
+ARG VCS_REF=unknown
+LABEL org.opencontainers.image.title="WrightTest isolated network gateway" org.opencontainers.image.version="$VERSION" org.opencontainers.image.revision="$VCS_REF" org.opencontainers.image.source="https://github.com/AlexFilippov-it/wrighttest"
+WORKDIR /runtime
+COPY --from=deps --chown=1000:1000 /app/node_modules/ipaddr.js /runtime/node_modules/ipaddr.js
+COPY --chown=1000:1000 backend/isolated-browser/compose-protocol.cjs backend/isolated-browser/compose-gateway.cjs backend/isolated-browser/proxy.cjs backend/isolated-browser/tls-authority.cjs /runtime/
+RUN install -d -o 1000 -g 1000 -m 0700 /run/wt-gateway-control /run/wt-proxy
+USER 1000:1000
+ENTRYPOINT ["node","/runtime/compose-gateway.cjs"]

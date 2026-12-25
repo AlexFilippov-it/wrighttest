@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import type { ProjectMember, ProjectMemberStatus, ProjectRole } from '@prisma/client';
+import type { Prisma, ProjectMember, ProjectMemberStatus, ProjectRole } from '@prisma/client';
 import prisma from '../prisma';
 import { FALLBACK_ADMIN_EMAIL } from '../constants/admin';
 
@@ -44,17 +44,31 @@ export function getAuthUser(request: FastifyRequest): AuthUser {
   return { userId: payload.userId, email: payload.email };
 }
 
+export function isApiTokenRequest(request: FastifyRequest) {
+  return (request.user as { authMethod?: string } | undefined)?.authMethod === 'apiToken';
+}
+
+export async function isProjectEnvironment(projectId: string, environmentId: string | null | undefined) {
+  if (environmentId === null || environmentId === undefined) return true;
+  return Boolean(await prisma.environment.findFirst({
+    where: { id: environmentId, projectId },
+    select: { id: true }
+  }));
+}
+
+type ProjectAccessDb = Pick<Prisma.TransactionClient, 'project' | 'projectMember'>;
+
 export function hasProjectRole(memberRole: ProjectRole, allowedRoles: ProjectRole[]) {
   return allowedRoles.includes(memberRole);
 }
 
-export async function getProjectAccess(projectId: string, userId: string): Promise<ProjectAccess | null> {
+export async function getProjectAccess(projectId: string, userId: string, db: ProjectAccessDb = prisma): Promise<ProjectAccess | null> {
   const [project, member] = await Promise.all([
-    prisma.project.findUnique({
+    db.project.findUnique({
       where: { id: projectId },
       select: { id: true, name: true }
     }),
-    prisma.projectMember.findFirst({
+    db.projectMember.findFirst({
       where: {
         projectId,
         userId,
@@ -105,10 +119,10 @@ export async function canCreateProject(userId: string, email: string) {
   return Boolean(editableMembership);
 }
 
-export async function requireProjectRole(projectId: string, userId: string, allowedRoles: ProjectRole[]) {
-  const access = await getProjectAccess(projectId, userId);
+export async function requireProjectRole(projectId: string, userId: string, allowedRoles: ProjectRole[], db: ProjectAccessDb = prisma) {
+  const access = await getProjectAccess(projectId, userId, db);
   if (!access) {
-    const project = await prisma.project.findUnique({ where: { id: projectId }, select: { id: true } });
+    const project = await db.project.findUnique({ where: { id: projectId }, select: { id: true } });
     if (!project) {
       const error = new Error('Project not found');
       (error as ProjectAccessError).statusCode = 404;
@@ -152,9 +166,9 @@ export function redactEnvironmentVariables(variables: Record<string, string>, vi
   );
 }
 
-export async function getProjectOwnersCount(projectId: string) {
-  return prisma.projectMember.count({
-    where: { projectId, role: 'OWNER', status: 'ACTIVE' }
+export async function getProjectOwnersCount(projectId: string, db: ProjectAccessDb = prisma) {
+  return db.projectMember.count({
+    where: { projectId, role: 'OWNER', status: 'ACTIVE', userId: { not: null } }
   });
 }
 

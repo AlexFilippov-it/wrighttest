@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
-import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
+import { getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
 import { encryptDatabasePassword, publicDatabaseConnection, testDatabaseConnection } from '../services/database-connections';
 
 const ConnectionSchema = z.object({
@@ -34,6 +34,7 @@ export async function databaseConnectionRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post<{ Params: { projectId: string } }>('/projects/:projectId/connections', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage database connection credentials' });
     const parsed = ConnectionSchema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
     const { userId } = getAuthUser(req);
@@ -58,6 +59,7 @@ export async function databaseConnectionRoutes(fastify: FastifyInstance) {
   });
 
   fastify.patch<{ Params: { id: string } }>('/connections/:id', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage database connection credentials' });
     const parsed = UpdateConnectionSchema.safeParse(req.body);
     if (!parsed.success) return reply.status(400).send({ error: parsed.error.flatten() });
     const { userId } = getAuthUser(req);
@@ -74,6 +76,7 @@ export async function databaseConnectionRoutes(fastify: FastifyInstance) {
   });
 
   fastify.delete<{ Params: { id: string } }>('/connections/:id', async (req, reply) => {
+    if (isApiTokenRequest(req)) return reply.status(403).send({ error: 'API tokens cannot manage database connection credentials' });
     const { userId } = getAuthUser(req);
     const connection = await prisma.databaseConnection.findUnique({ where: { id: req.params.id } });
     if (!connection) return reply.status(404).send({ error: 'Database connection not found.' });

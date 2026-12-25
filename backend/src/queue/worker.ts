@@ -4,18 +4,35 @@ import type { Prisma } from '@prisma/client';
 import { devices, type Page } from 'playwright';
 import { expect } from '@playwright/test';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { assertWorkspaceRunGuard } from '../services/ai-workspace';
+import {shopOrderId,approvedShopDb} from '../services/ai-workspace-shop';
+import {assertGenericResolvedStep,genericRequestBudget,type GenericRunGuard} from '../services/ai-workspace-generic';
 import fs from 'node:fs/promises';
 import prisma from '../prisma';
 import redis from '../redis';
 import { testQueuePrefix, type TestJobData } from './queue';
 import { getTestWorkerConcurrency, markBatchRunning, updateBatchAfterRun } from './batch-sequencer';
 import type { Step } from '../types/step';
+import { collectLocatorRepairObservation, type LocatorRepairObservation } from '../services/ai-workspace-locator-observation';
+import {collectSmartHealingBaseline,collectSmartHealingObservation,healingAnchors,healingPrefixSafe,healingClickSafe,type SmartHealingBaseline,type SmartHealingObservation} from '../services/smart-healing';
+import {discoveryReadOnlyRequest} from '../services/smart-discovery-policy';
+import { getSecurityCollectionScope } from '../services/security-observations';
+import { exactOrigin } from '../services/security-scope';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { resolveLocator } from '../utils/locator';
+import {parseSmartLocator, isSmartLocator, smartLocatorTargetSafe } from '../utils/smart-locator';
 import { isSecretVariableName, VariableContext, VariableEngineError } from '../utils/variable-context';
 import { completeSuiteChild, expireSuiteHandoffs, recoverSuiteRuns } from '../services/suite-runner';
 import { notifyRunResult } from '../services/notifier';
+import {
+  hasArtifactSensitiveStep, hasCredentialBrowserStep, sanitizeRunDiagnostic, type RunVariableSnapshot
+} from '../utils/run-output-privacy';
+import { sealOrdinaryArtifact } from '../services/artifact-provenance';
+import { RunResultSecretRedactor } from '../utils/run-result-secret-redaction';
 import { getBrowserName, launchChromium } from '../utils/browser';
+import {launchIsolatedBrowser} from '../services/isolated-browser-runtime';
+import {scopeBrowserAuthentication,blockedOptionalBrowserAsset,skipSemanticHeavyAsset,blockedKnownOptionalTelemetry} from '../services/isolated-browser-guard-policy';
 import { hasAssertionSteps, validateStepRequirements } from '../utils/step-validation';
 import {
   completeAuthRefresh,
@@ -24,6 +41,8 @@ import {
 } from '../services/auth-state';
 import { executeDatabaseStep, openDatabaseConnection, type SqlExecutionSummary, type SqlSession } from '../services/database-connections';
 import { executeHttpRequest, type HttpExecutionSummary } from '../services/http-request';
+import { createPassiveSecurityCollector } from '../services/passive-security-collector';
+import { readPassiveBrowserDetails } from '../utils/passive-browser-details';
 import { captureBrowserValue } from '../services/value-capture';
 import { generateTestDataValue, isSecretGeneratorStep } from '../services/test-data-generators';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
@@ -66,7 +85,7 @@ async function runSingleTargetAction(
   page: Page,
   index: number,
   action: TargetAction,
-  step: Step
+  step: Step, actionTimeout?:number
 ) {
   if (!step.selector) {
     throw new Error(`${action} failed: selector is required for step ${index + 1}.`);
@@ -78,13 +97,13 @@ async function runSingleTargetAction(
       const locator = resolveLocator(page, step.selector);
       switch (action) {
         case 'click':
-          await locator.click({ timeout: 10000 });
+          await locator.click({ timeout: actionTimeout??10000 });
           break;
         case 'fill':
-          await locator.fill(step.value!);
+          await locator.fill(step.value!,...(actionTimeout?[{timeout:actionTimeout}]:[]));
           break;
         case 'press':
-          await locator.press(step.value!);
+          await locator.press(step.value!,...(actionTimeout?[{timeout:actionTimeout}]:[]));
           break;
         case 'selectOption':
           await locator.selectOption(step.value!);
@@ -137,13 +156,13 @@ async function runSingleTargetAction(
       const locator = resolveLocator(page, candidate);
       switch (action) {
         case 'click':
-          await locator.click({ timeout: 10000 });
+          await locator.click({ timeout: actionTimeout??10000 });
           break;
         case 'fill':
-          await locator.fill(step.value!);
+          await locator.fill(step.value!,...(actionTimeout?[{timeout:actionTimeout}]:[]));
           break;
         case 'press':
-          await locator.press(step.value!);
+          await locator.press(step.value!,...(actionTimeout?[{timeout:actionTimeout}]:[]));
           break;
         case 'selectOption':
           await locator.selectOption(step.value!);
@@ -186,6 +205,9 @@ type RunStepResult = {
   durationMs: number;
   screenshot?: string | null;
   error?: string | null;
+  locatorRepairObservation?: LocatorRepairObservation|SmartHealingObservation;
+  smartHealingBaseline?: SmartHealingBaseline;
+  optionalTelemetryBlocked?:number;
   database?: SqlExecutionSummary;
   http?: HttpExecutionSummary;
   generated?: { variableName: string; generator: string; secret: boolean; value?: string | number | boolean };
@@ -212,6 +234,10 @@ async function runTest(job: Job<TestJobData>) {
   const runSnapshot = await prisma.testRun.findUnique({ where: { id: testRunId }, include: { suiteRun: { select: { status: true } } } });
   if (!runSnapshot) throw new Error(`TestRun ${testRunId} not found`);
   if (runSnapshot.status === 'PASSED' || runSnapshot.status === 'FAILED') return;
+  const workspaceOwnedRun=Boolean(runSnapshot.workspaceTaskRef);
+  // Ordinary worker retry semantics are unchanged. A Workspace job may have
+  // already contacted its approved target: never replay an uncertain run.
+  if(workspaceOwnedRun&&runSnapshot.status!=='PENDING')return;
   if (runSnapshot.suiteRun?.status === 'CANCELLED') {
     await prisma.testRun.updateMany({
       where: { id: testRunId, status: 'PENDING' },
@@ -222,32 +248,21 @@ async function runTest(job: Job<TestJobData>) {
 
   const claimed = await prisma.testRun.updateMany({ where: { id: testRunId, status: 'PENDING' }, data: { status: 'RUNNING' } });
   if (claimed.count === 0) {
+    if(workspaceOwnedRun)return;
     const latest = await prisma.testRun.findUnique({ where: { id: testRunId }, select: { status: true } });
     if (latest?.status !== 'RUNNING') return;
   }
   await markBatchRunning(testRunId);
 
-  const test = await prisma.test.findUnique({ where: { id: testId } });
-  if (!test) {
-    throw new Error(`Test ${testId} not found`);
-  }
+  const test = await prisma.test.findUnique({ where: { id: runSnapshot.testId } });
+  if (!test) throw new Error('The saved run has no Check.');
 
-  let variableSnapshot: { projectVariables?: Record<string, unknown>; environmentVariables?: Record<string, unknown>; testDataVariables?: Record<string, unknown>; runInputs?: Record<string, unknown>; secretNames?: string[] } = {};
-  variableSnapshot.testDataVariables = (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>;
-  if (runSnapshot.variablesSnapshot) {
-    variableSnapshot = decryptRunVariablesSnapshot(runSnapshot.variablesSnapshot) as typeof variableSnapshot;
-  } else if (runSnapshot.environmentId) {
-    const environment = await prisma.environment.findUnique({ where: { id: runSnapshot.environmentId } });
-    variableSnapshot.environmentVariables = (environment?.variables ?? {}) as Record<string, unknown>;
-  }
   let variableContext = new VariableContext();
+  let resultSecrets = new RunResultSecretRedactor();
   const isAuthRefresh = runSnapshot.runMode === 'AUTH_REFRESH';
 
-  if (isAuthRefresh && !runSnapshot.authStateId) {
-    throw new Error(`Authentication refresh run ${testRunId} is missing its authentication profile.`);
-  }
-
-  const steps = test.steps as unknown as Step[];
+  const snapshot = runSnapshot.stepsSnapshot as { steps?: Step[] } | null;
+  const steps = snapshot?.steps ?? test.steps as unknown as Step[];
   const deviceConfig = test.device && test.device in devices ? devices[test.device as keyof typeof devices] : {};
 
   if (test.device && !(test.device in devices)) {
@@ -259,23 +274,38 @@ async function runTest(job: Job<TestJobData>) {
   const startedAt = Date.now();
   let currentStep = 0;
   let browser: Awaited<ReturnType<typeof launchChromium>> | null = null;
+  let genericDeadline:ReturnType<typeof setTimeout>|null=null;
+  let isolatedRuntime:Awaited<ReturnType<typeof launchIsolatedBrowser>>|null=null;
+  let isolationLease:{key:string,token:string}|null=null;
+  let isolationAbort:AbortController|null=null;
+  let isolationPoll:ReturnType<typeof setInterval>|null=null;
+  let isolationPolling=false, isolationFinishing=false;
+  let blockedGenericTraffic=false,optionalTelemetryBlocked=0;
+  let healingTrafficSafe=true; // audit actual prefix traffic, without changing ordinary Run permissions
+  let healingPrefixClicksSafe=true;
+  const stopIsolated=()=>{
+    blockedGenericTraffic=true;
+    isolationAbort?.abort();
+    void context?.close().catch(()=>{});
+  };
   let context: Awaited<ReturnType<Awaited<ReturnType<typeof launchChromium>>['newContext']>> | null = null;
   let traceStarted = false;
-  let tracePath: string | null = null;
+  const artifactAttempt = randomUUID();
+  let traceFilename: string | null = null;
   let traceUnavailableReason: string | null = null;
   let runError: Error | null = null;
-  let omitArtifactsForSecrets = steps.some((step) =>
+  let omitArtifactsForSecrets = isAuthRefresh || steps.some((step) =>
+    hasArtifactSensitiveStep(step) ||
     (step.action === 'generateData' && (isSecretGeneratorStep(step) || isSecretVariableName(step.saveAs ?? ''))) ||
-    step.action === 'captureValue' ||
-    step.action === 'httpRequest' ||
-    (step.action === 'executeSql' && Boolean(step.saveResultAs)) ||
-    step.secret === true ||
     (Boolean(step.saveResultAs) && isSecretVariableName(step.saveResultAs ?? ''))
   );
-  if (omitArtifactsForSecrets) traceUnavailableReason = 'Trace and screenshots are omitted for runs that may capture secret values.';
+  if (omitArtifactsForSecrets) traceUnavailableReason = 'Trace and screenshots are omitted for runs that may contain secret values.';
+  let usesSavedAuthentication = false;
+  let passiveCollector: Awaited<ReturnType<typeof createPassiveSecurityCollector>> = undefined;
+  let passiveResponseListener: ((response: import('playwright').Response) => void) | undefined;
   const databaseSessions = new Map<string, { session: SqlSession; name: string; accessMode: 'READ_ONLY' | 'READ_WRITE' }>();
 
-  console.log(`[Worker] Using ${getBrowserName()} for test run ${testRunId}`);
+  console.log('[Worker] Starting test run '+testRunId);
 
   await prisma.testRun.update({
     where: { id: testRunId },
@@ -287,6 +317,29 @@ async function runTest(job: Job<TestJobData>) {
   });
 
   try {
+    const workspaceGuard=workspaceOwnedRun?await assertWorkspaceRunGuard(runSnapshot,steps):false;
+    const generic=typeof workspaceGuard==='object'&&'kind'in workspaceGuard&&workspaceGuard.kind==='GENERIC'?workspaceGuard:null;
+    const shop=typeof workspaceGuard==='object'&&!('kind'in workspaceGuard)?workspaceGuard:null;
+    const freshGeneric=async():Promise<GenericRunGuard>=>{
+      const latest=await assertWorkspaceRunGuard(runSnapshot,steps);
+      if(!latest||typeof latest!=='object'||!('kind'in latest)||latest.kind!=='GENERIC')throw new Error('Workspace authorization changed.');
+      return latest;
+    };
+    if (testId !== runSnapshot.testId) throw new Error('The queued Check does not match the saved run.');
+    if (isAuthRefresh && !runSnapshot.authStateId) throw new Error('Authentication refresh is missing its authentication profile.');
+    const environment = runSnapshot.environmentId
+      ? await prisma.environment.findFirst({
+        where: { id: runSnapshot.environmentId, projectId: test.projectId },
+        select: { variables: true }
+      }) : undefined;
+    if (runSnapshot.environmentId && !environment) throw new Error('Environment not found in this project.');
+    const variableSnapshot = runSnapshot.variablesSnapshot
+      ? decryptRunVariablesSnapshot(runSnapshot.variablesSnapshot) as RunVariableSnapshot
+      : {
+        testDataVariables: (runSnapshot.dataCaseVariables ?? {}) as Record<string, unknown>,
+        environmentVariables: (environment?.variables ?? {}) as Record<string, unknown>
+      };
+    resultSecrets = new RunResultSecretRedactor(variableSnapshot);
     variableContext = new VariableContext({
       projectVariables: variableSnapshot.projectVariables,
       environmentVariables: variableSnapshot.environmentVariables,
@@ -294,7 +347,7 @@ async function runTest(job: Job<TestJobData>) {
       runInputs: variableSnapshot.runInputs,
       secretNames: variableSnapshot.secretNames
     });
-    if (variableContext.getMetadata().some((entry) => entry.secret)) {
+    if (resultSecrets.hasSensitiveValues || variableContext.getMetadata().some((entry) => entry.secret) || variableSnapshot.secretNames?.length) {
       omitArtifactsForSecrets = true;
       traceUnavailableReason = 'Trace and screenshots are omitted for runs containing secret variables.';
     }
@@ -304,22 +357,149 @@ async function runTest(job: Job<TestJobData>) {
       );
     }
 
-    const storageState = await resolveAuthStateForExecution({
+    let storageState = await resolveAuthStateForExecution({
       projectId: test.projectId,
       environmentId: runSnapshot.environmentId,
       useProjectAuthentication: test.useProjectAuthentication,
       isAuthRefresh
     });
-    browser = await launchChromium();
+    if(generic&&storageState){
+      if(!generic.browserIsolation)throw new Error('Saved authentication requires explicitly approved isolated execution.');
+      storageState=scopeBrowserAuthentication(storageState,generic.browserIsolation);
+    }
+    usesSavedAuthentication = Boolean(storageState);
+    resultSecrets.observeStorageState(storageState);
+    if (usesSavedAuthentication) {
+      omitArtifactsForSecrets = true;
+      traceUnavailableReason = 'Trace and screenshots are omitted for runs using saved authentication.';
+    }
+    if(generic?.browserIsolation){
+      console.log('[Worker] Starting approved isolated Browser runtime.');
+      const iso=generic.browserIsolation, key='workspace:isolated-browser:project:'+generic.projectId, token=randomUUID();
+      const remaining=generic.deadlineAt.getTime()-Date.now();
+      if(remaining<=0)throw new Error('Isolated Browser authorization expired.');
+      // Conservative project-level max concurrency = 1. Release only after
+      // the isolated environment is closed; crashed workers cannot replay.
+      const leased=await redis.set(key,token,'PX',remaining+60000,'NX');
+      if(leased!=='OK')throw new Error('Isolated Browser concurrency limit reached.');
+      isolationLease={key,token};isolationAbort=new AbortController();
+      // Check cancellation/revocation even if no browser network event or
+      // step completes. The independent runtime also has its own deadline.
+      isolationPoll=setInterval(()=>{
+        if(isolationFinishing||isolationPolling||isolationAbort?.signal.aborted)return;
+        isolationPolling=true;
+        void freshGeneric().then(latest=>{
+          if(!latest.browserIsolation||latest.browserIsolation.revision!==iso.revision)stopIsolated();
+        }).catch(()=>stopIsolated()).finally(()=>{isolationPolling=false;});
+      },1000);isolationPoll.unref();
+      genericDeadline=setTimeout(stopIsolated,remaining);genericDeadline.unref();
+      await freshGeneric();
+      isolatedRuntime=await launchIsolatedBrowser({origins:[...generic.browserOrigins,...iso.dependencyOrigins],deadlineAt:generic.deadlineAt,
+        requestBudget:generic.requestBudget,signal:isolationAbort.signal});
+      browser=isolatedRuntime.browser;
+      if(isolationAbort.signal.aborted)throw new Error('Isolated Browser authorization was withdrawn.');
+      // No page artifacts from externally authenticated/untrusted pages in
+      // this first isolated pilot. Structured steps and passive facts remain.
+      omitArtifactsForSecrets=true;traceUnavailableReason='Artifacts are omitted for isolated Browser runs.';
+    }else{
+      if(generic&&generic.browserOrigins.length&&
+        (process.env.NODE_ENV!=='test'||process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK!=='1'||generic.browserOrigins.some(origin=>new URL(origin).hostname!=='127.0.0.1')))
+        throw new Error('Workspace Browser execution requires an approved isolated environment.');
+      // Only pre-existing literal-loopback harness and ordinary Checks can
+      // launch here; an isolated launch failure never reaches this branch.
+      console.log('[Worker] Using '+getBrowserName()+' for test run '+testRunId);
+      browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:{});
+    }
     context = await browser.newContext({
       ...deviceConfig,
+      ...(shop||generic?{serviceWorkers:'block' as const}:{}),
       ...(storageState ? { storageState } : {})
     });
+    let allowedOrderPost=false,blockedShopTraffic=false,shopMutationAllowed=false;
+    const shopGets=new Set<string>();
+    if(shop)await context.routeWebSocket('**/*',ws=>{blockedShopTraffic=true;void ws.close();});
+    if(shop)await context.route('**/*',async route=>{
+      try{
+        const request=route.request(),u=new URL(request.url());
+        if(u.origin!==shop.origin||u.search||u.hash||request.redirectedFrom())throw Error();
+        await assertWorkspaceRunGuard(runSnapshot,steps);
+        const deliver=async()=>{
+          const response=await route.fetch({maxRedirects:0,maxRetries:0,timeout:shop.timeoutMs});
+          if(response.status()>=300&&response.status()<400&&response.status()!==304)throw Error();
+          await route.fulfill({response});
+        };
+        if(shop.order===0&&request.method()==='GET'&&['/workspace/shop','/workspace/shop.js'].includes(u.pathname)&&!shopGets.has(u.pathname)){shopGets.add(u.pathname);await deliver();return;}
+        if(shop.order===0&&shopMutationAllowed&&!allowedOrderPost&&request.method()==='POST'&&u.pathname==='/workspace/api/orders'){
+          const body=request.postDataJSON();
+          if(!body||Object.keys(body).length!==2||body.product!=='sample-lamp'||body.quantity!==1)throw Error();
+          allowedOrderPost=true;await deliver();return;
+        }
+        throw Error();
+      }catch{blockedShopTraffic=true;await route.abort();}
+    });
+    if(shop){omitArtifactsForSecrets=true;traceUnavailableReason='Workspace synthetic run artifacts omitted; use structured results.';}
+    let routeChain=Promise.resolve();
+    function genericSerial<T>(fn:()=>Promise<T>):Promise<T>{
+      const result=routeChain.then(fn);
+      routeChain=result.then(()=>{},()=>{});
+      return result;
+    }
+    if(generic){
+      // Serialize all route fetches, including assets, to keep conservative
+      // per-project/per-origin concurrency one. Redirects and retries are never
+      // followed implicitly; unsupported traffic causes an honest Run failure.
+      const completedMutations=new Set<string>();
+      await context.routeWebSocket('**/*',ws=>{blockedGenericTraffic=true;void ws.close();});
+      await context.route('**/*',route=>{
+        const current=genericSerial(async()=>{
+          try{
+            const request=route.request();
+            if(request.redirectedFrom())throw Error();
+            const guard=await freshGeneric();
+            if(guard.browserIsolation&&blockedKnownOptionalTelemetry(guard.skipHeavyAssets,guard.browserIsolation,request.url(),request.method(),request.resourceType())){optionalTelemetryBlocked++;await route.abort();return;}
+            if(guard.browserIsolation&&(blockedOptionalBrowserAsset(guard.browserIsolation,request.url(),request.method(),request.resourceType())||skipSemanticHeavyAsset(guard.skipHeavyAssets,request.method(),request.resourceType()))){await route.abort();return;}
+            if(!discoveryReadOnlyRequest(request.url(),request.method(),request.resourceType()))healingTrafficSafe=false;
+            const mutation=!['GET','HEAD','OPTIONS'].includes(request.method());
+            const requestKey=request.method()+' '+new URL(request.url()).href;
+            if(mutation&&completedMutations.has(requestKey))throw Error();
+            await genericRequestBudget(guard,request.url(),request.method(),'browser',request.resourceType(),async()=>{await freshGeneric();});
+            if(mutation)completedMutations.add(requestKey);
+            const response=await route.fetch({maxRedirects:0,maxRetries:0,timeout:Math.max(1,Math.min(guard.timeoutMs,guard.deadlineAt.getTime()-Date.now()))});
+            if(response.status()>=300&&response.status()<400&&response.status()!==304)throw Error();
+            await route.fulfill({response});
+          }catch{blockedGenericTraffic=true;await route.abort().catch(()=>{});}
+        });
+        return current;
+      });
+      if(!genericDeadline){genericDeadline=setTimeout(()=>{blockedGenericTraffic=true;void context?.close().catch(()=>{});},Math.max(1,generic.deadlineAt.getTime()-Date.now()));genericDeadline.unref();}
+    }
     if (!omitArtifactsForSecrets) {
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       traceStarted = true;
     }
 
+    if (runSnapshot.runMode === 'NORMAL' && runSnapshot.environmentId) {
+      passiveCollector = await createPassiveSecurityCollector({
+        projectId: test.projectId, environmentId: runSnapshot.environmentId,
+        runId: testRunId, checkId: test.id
+      }).catch(() => undefined);
+    }
+    if (passiveCollector) {
+      passiveResponseListener = (response) => {
+        const observedAt = new Date();
+        // Everything collected here comes from the existing browser event.
+        // Bounded existing response details only; no response body, cookie storage or extra requests.
+        try {
+          const request = response.request();
+          if (!['document', 'xhr', 'fetch'].includes(request.resourceType())) return;
+          passiveCollector?.observe({
+            url: response.url(), method: request.method(), observedAt,
+            metadata: ({ retrieveCookieHeaders }) => readPassiveBrowserDetails(response, response.url().startsWith('https://'), retrieveCookieHeaders)
+          });
+        } catch { /* never affect browser actions */ }
+      };
+      context.on('response', passiveResponseListener);
+    }
     const page = await context.newPage();
 
     for (const [index, rawStep] of steps.entries()) {
@@ -331,6 +511,8 @@ async function runTest(job: Job<TestJobData>) {
       let httpSummary: HttpExecutionSummary | undefined;
       let generatedSummary: RunStepResult['generated'];
       let capturedSummary: RunStepResult['captured'];
+      let smartHealingBaseline:SmartHealingBaseline|undefined;
+      let healingCurrentClickSafe=true;
 
       await prisma.testRun.update({
         where: { id: testRunId },
@@ -340,16 +522,62 @@ async function runTest(job: Job<TestJobData>) {
       });
 
       try {
+        if(shop){
+          await assertWorkspaceRunGuard(runSnapshot,steps);
+          if(blockedShopTraffic)throw new Error('Unapproved synthetic shop request was blocked.');
+          if(shop.order>=2&&!shopOrderId(String(variableContext.resolve('ORDER_ID')?.value)))throw new Error('Missing or invalid synthetic order ID.');
+        }
         step = variableContext.resolveStep(rawStep, index);
+        if(generic){
+          if(generic?.paceBrowser)await routeChain;
+          if(blockedGenericTraffic)throw new Error('Unapproved Workspace browser traffic was blocked.');
+          assertGenericResolvedStep(step,await freshGeneric());
+        }
+        if (hasCredentialBrowserStep(step) || step.action === 'goto' && hasArtifactSensitiveStep(step)) {
+          resultSecrets.observe(step.value);
+        }
+        if (!omitArtifactsForSecrets && hasArtifactSensitiveStep(step)) {
+          omitArtifactsForSecrets = true;
+          traceUnavailableReason = 'Trace and screenshots are omitted for runs that may contain secret values.';
+          // A dynamically resolved selector can become credential-bearing even
+          // when earlier steps were ordinary. Discard rather than saving.
+          if (traceStarted) {
+            traceStarted = false;
+            await context.tracing.stop().catch(() => undefined);
+          }
+          await Promise.all(screenshots.splice(0).map((name) =>
+            fs.unlink(path.join(SCREENSHOTS_DIR, name)).catch(() => undefined)
+          ));
+          for (const previous of stepResults) previous.screenshot = null;
+        }
         const requirementIssue = validateStepRequirements(step);
         if (requirementIssue) {
           throw new Error(requirementIssue.message);
         }
 
+        // Capture only exact prior semantic identity before the action on the
+        // authorized isolated page. Missing/unsafe evidence is never fabricated.
+        if(generic?.browserIsolation&&isolatedRuntime&&runSnapshot.environmentId&&!usesSavedAuthentication&&!resultSecrets.hasSensitiveValues&&healingTrafficSafe&&healingPrefixClicksSafe&&!blockedGenericTraffic&&healingPrefixSafe(steps,index,test.url)&&rawStep.selector===step.selector&&healingAnchors(rawStep).length){
+          try{const scope=await getSecurityCollectionScope(test.projectId,runSnapshot.environmentId);if(scope?.origins.includes(exactOrigin(page.url()))){
+            const fresh=await freshGeneric();if(fresh.browserIsolation?.revision===generic.browserIsolation.revision)smartHealingBaseline=await collectSmartHealingBaseline(page,rawStep,{projectId:test.projectId,environmentId:runSnapshot.environmentId,checkId:test.id,runId:testRunId,stepIndex:index,scopeRevision:scope.revision,isolationRevision:generic.browserIsolation.revision});
+          }}catch{/* optional evidence never changes run */}
+        }
+        if(generic?.browserIsolation&&step.action==='click')healingCurrentClickSafe=healingPrefixClicksSafe&&await healingClickSafe(page,step,resolveLocator);
+        // Discovered selectors are always exact and must still identify one
+        // unique target and one unique frame/container at each execution step.
+        if (isSmartLocator(step.selector)) {
+          if (step.options?.nth !== undefined || step.selectorCandidates?.length) throw new Error('Smart locator cannot use a positional match or fallbacks.');
+          const unique = await waitForUniqueSelector(page, step.selector, Math.min(step.options?.timeout ?? (generic?.paceBrowser?generic.timeoutMs:2000), generic ? Math.max(1, generic.deadlineAt.getTime()-Date.now()) : 10000),['click','fill','press','assertText','assertVisible'].includes(step.action));
+          if (unique.count !== 1) throw new Error('Smart locator is missing or ambiguous. Rediscover before editing the Check.');
+          if (!await smartLocatorTargetSafe(page,step.selector)) throw new Error('Smart locator target is not eligible. Rediscover before editing the Check.');
+          const descriptor=parseSmartLocator(step.selector);
+          if(descriptor?.target.kind==='classToken'&&!['assertText','assertVisible','assertHidden','waitForSelector'].includes(step.action))throw new Error('Semantic class marker is eligible only for a display assertion.');
+          if(generic?.paceBrowser&&descriptor?.target.kind==='text'&&step.action==='click'&&!await resolveLocator(page,step.selector).evaluate(node=>!!(node as Element).closest('a[href],button,[role=link],[role=button]')))throw new Error('Observed interactive target changed; rediscover before clicking.');
+        }
         switch (step.action) {
           case 'generateData': {
             const variableName = step.saveAs!;
-            const secret = isSecretGeneratorStep(step);
+            const secret = isSecretGeneratorStep(step) || isSecretVariableName(variableName);
             variableContext.assertRuntimeWritable(variableName, step.replace, index);
             const generatedValue = generateTestDataValue(step.generator, step.generatorOptions);
             variableContext.setRuntime(variableName, generatedValue, {
@@ -358,6 +586,7 @@ async function runTest(job: Job<TestJobData>) {
               createdByStep: index + 1,
               replace: step.replace
             });
+            if (secret) resultSecrets.observe(generatedValue);
             generatedSummary = {
               variableName,
               generator: step.generator!,
@@ -369,13 +598,16 @@ async function runTest(job: Job<TestJobData>) {
           case 'captureValue': {
             const variableName = step.saveAs!;
             variableContext.assertRuntimeWritable(variableName, step.replace, index);
-            const { value: capturedValue, secret: sourceSecret } = await captureBrowserValue(page, step);
+            const { value: rawCapturedValue, secret: sourceSecret } = await captureBrowserValue(page, step);
+            if(shop&&variableName==='ORDER_ID'&&(!allowedOrderPost||!shopOrderId(rawCapturedValue)))throw new Error('Synthetic order number unavailable.');
+            const capturedValue=rawCapturedValue;
             variableContext.setRuntime(variableName, capturedValue, {
               source: 'captured',
               secret: Boolean(step.secret || sourceSecret || isSecretVariableName(variableName)),
               createdByStep: index + 1, replace: step.replace
             });
             const entry = variableContext.resolve(variableName)!;
+            if (entry.secret) resultSecrets.observe(entry.value);
             capturedSummary = {
               variableName,
               source: step.captureSource!,
@@ -390,10 +622,21 @@ async function runTest(job: Job<TestJobData>) {
           case 'assertDatabaseResult': {
             if (step.saveResultAs) variableContext.assertRuntimeWritable(step.saveResultAs, step.replace, index);
             const connectionId = step.databaseConnectionId!;
+            if(generic){
+              const guard=await freshGeneric();
+              const expected=guard.connections.find(c=>c.id===connectionId);
+              const row=await prisma.databaseConnection.findFirst({where:{id:connectionId,projectId:test.projectId}});
+              if(!expected||!row||row.accessMode!=='READ_ONLY'||row.host!==expected.host||row.port!==expected.port||row.database!==expected.database||row.updatedAt.getTime()!==expected.updatedAt.getTime())throw new Error('Workspace database connection changed.');
+            }
             let databaseSession = databaseSessions.get(connectionId);
             if (!databaseSession) {
               const connection = await prisma.databaseConnection.findFirst({ where: { id: connectionId, projectId: test.projectId } });
               if (!connection) throw new Error('The database connection was not found in this project.');
+              if(generic){
+                const expected=(await freshGeneric()).connections.find(c=>c.id===connectionId);
+                if(!expected||connection.accessMode!=='READ_ONLY'||connection.host!==expected.host||connection.port!==expected.port||connection.database!==expected.database||connection.updatedAt.getTime()!==expected.updatedAt.getTime())throw new Error('Workspace database connection changed.');
+              }
+              if(shop&&(!approvedShopDb(connection)||connection.id!==shop.connectionId||connection.updatedAt.toISOString()!==shop.connectionRevision))throw new Error('Synthetic database connection changed.');
               databaseSession = {
                 session: await openDatabaseConnection(connection),
                 name: connection.name,
@@ -415,6 +658,7 @@ async function runTest(job: Job<TestJobData>) {
                 createdByStep: index + 1, replace: step.replace
               });
               const entry = variableContext.resolve(step.saveResultAs)!;
+              if (entry.secret) resultSecrets.observe(entry.value);
               capturedSummary = {
                 variableName: step.saveResultAs,
                 source: 'sql',
@@ -427,22 +671,26 @@ async function runTest(job: Job<TestJobData>) {
             break;
           }
           case 'httpRequest': {
-            const execution = await executeHttpRequest(rawStep, variableContext, index);
+            if(workspaceOwnedRun)await assertWorkspaceRunGuard(runSnapshot,steps);
+            const requestStep=generic&&rawStep.http?{...rawStep,http:{...rawStep.http,timeoutMs:Math.max(1,Math.min(rawStep.http.timeoutMs??generic.timeoutMs,generic.timeoutMs,generic.deadlineAt.getTime()-Date.now()))}}:rawStep;
+            const execute=()=>executeHttpRequest(requestStep, variableContext, index, (secret) => resultSecrets.observe(secret), passiveCollector?.observe, passiveCollector?.mayObserve,generic?async(url,method)=>genericRequestBudget(await freshGeneric(),url,method,'http'):undefined);
+            const execution=generic?await genericSerial(execute):await execute();
             httpSummary = execution.summary;
             if (execution.failed) throw new Error(execution.error ?? 'HTTP assertion failed.');
             break;
           }
           case 'goto':
-            await page.goto(resolveBrowserUrl(step.value!), { waitUntil: 'domcontentloaded' });
+            await page.goto(generic?step.value!:resolveBrowserUrl(step.value!), { waitUntil: 'domcontentloaded',...(generic?{timeout:Math.max(1,generic.paceBrowser?generic.deadlineAt.getTime()-Date.now():Math.min(generic.timeoutMs,generic.deadlineAt.getTime()-Date.now()))}:{}) });
             break;
           case 'click':
-            await runSingleTargetAction(page, index, 'click', step);
+            if(shop&&step.selector==='#place-order')shopMutationAllowed=true;
+            await runSingleTargetAction(page, index, 'click', step,generic?.paceBrowser?Math.max(1,Math.min(step.options?.timeout??Infinity,generic.deadlineAt.getTime()-Date.now())):undefined);
             break;
           case 'fill':
             await runSingleTargetAction(page, index, 'fill', step);
             break;
           case 'press':
-            await runSingleTargetAction(page, index, 'press', step);
+            await runSingleTargetAction(page, index, 'press', step,generic?.paceBrowser?Math.max(1,Math.min(step.options?.timeout??Infinity,generic.deadlineAt.getTime()-Date.now())):undefined);
             break;
           case 'keyboardPress':
             await runKeyboardPress(page, index, step);
@@ -470,13 +718,10 @@ async function runTest(job: Job<TestJobData>) {
             const locator = resolveLocator(page, step.selector!);
             const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
             if (step.options?.exact) {
-              await expect(target).toHaveText(new RegExp(`^${escapeRegExp(step.expected!)}$`), {
-                timeout: step.options?.timeout ?? 10000
-              });
+              if(step.selector?.startsWith('wt1:'))await expect(target).toHaveText(step.expected!,{useInnerText:true,timeout:step.options?.timeout??10000});
+              else await expect(target).toHaveText(new RegExp(`^${escapeRegExp(step.expected!)}$`), {timeout: step.options?.timeout ?? 10000});
             } else {
-              await expect(target).toContainText(step.expected!, {
-                timeout: step.options?.timeout ?? 10000
-              });
+              await expect(target).toContainText(step.expected!, {timeout: step.options?.timeout ?? 10000,...(step.selector?.startsWith('wt1:')?{useInnerText:true}:{})});
             }
             break;
           }
@@ -537,29 +782,57 @@ async function runTest(job: Job<TestJobData>) {
         const message = error instanceof Error ? error.message : String(error);
         stepError = error instanceof VariableEngineError
           ? error
-          : new Error(variableContext.redact(message));
+          : new Error(isAuthRefresh || usesSavedAuthentication || hasCredentialBrowserStep(step)
+            ? 'An authenticated or credential-bearing step failed. Sensitive diagnostics are omitted.'
+            : sanitizeRunDiagnostic(variableContext.redact(message)) as string);
       } finally {
         let screenshot: string | null = null;
+        if(shop&&blockedShopTraffic&&!stepError)stepError=new Error('Unapproved synthetic shop request was blocked.');
+        if(generic&&blockedGenericTraffic&&!stepError)stepError=new Error('Unapproved Workspace browser traffic was blocked.');
         if (!omitArtifactsForSecrets && !['executeSql', 'assertDatabaseResult', 'httpRequest'].includes(step.action)) {
-          const screenshotName = `${testRunId}_step${index + 1}${stepError ? '_failed' : ''}.png`;
+          const screenshotName = `${testRunId}_${artifactAttempt}_step${index + 1}${stepError ? '_failed' : ''}.png`;
           const screenshotPath = path.join(SCREENSHOTS_DIR, screenshotName);
           try {
             await page.screenshot({ path: screenshotPath });
             screenshots.push(screenshotName);
             screenshot = screenshotName;
-          } catch (screenshotError) {
-            console.error(`[Worker] Failed to capture screenshot for ${testRunId} step ${index + 1}:`, screenshotError);
+          } catch {
+            console.error(`[Worker] Failed to capture screenshot for ${testRunId} step ${index + 1}`);
           }
         }
 
+        // A failed ordinary action may yield bounded, scope-approved diagnostics
+        // from the already loaded page. No artifact or secret-bearing run is read.
+        let locatorRepairObservation: LocatorRepairObservation|SmartHealingObservation|undefined;
+        if(stepError && runSnapshot.environmentId && !isAuthRefresh && !usesSavedAuthentication &&
+          !resultSecrets.hasSensitiveValues && !steps.some(hasArtifactSensitiveStep) && !variableContext.getMetadata().some(entry=>entry.secret) &&
+          rawStep.selector===step.selector && rawStep.elementText===step.elementText){
+          try{
+            const scope=await getSecurityCollectionScope(test.projectId,runSnapshot.environmentId);
+            if(scope?.origins.includes(exactOrigin(page.url()))){
+              if(isSmartLocator(rawStep.selector)){
+                if(generic?.browserIsolation&&isolatedRuntime&&healingTrafficSafe&&healingPrefixClicksSafe&&!blockedGenericTraffic&&healingPrefixSafe(steps,index,test.url)){
+                  const fresh=await freshGeneric();if(fresh.browserIsolation?.revision===generic.browserIsolation.revision){
+                    await routeChain;
+                    if(healingTrafficSafe&&!blockedGenericTraffic)locatorRepairObservation=await collectSmartHealingObservation(page,rawStep,{projectId:test.projectId,environmentId:runSnapshot.environmentId,checkId:test.id,runId:testRunId,stepIndex:index,scopeRevision:scope.revision,isolationRevision:generic.browserIsolation.revision},exactOrigin(page.url()));
+                    await routeChain; if(!healingTrafficSafe||blockedGenericTraffic)locatorRepairObservation=undefined;else {const current=await freshGeneric();if(current.browserIsolation?.revision!==generic.browserIsolation.revision)locatorRepairObservation=undefined;}
+                  }
+                }
+              }else locatorRepairObservation=await collectLocatorRepairObservation(page,rawStep,scope.revision);
+            }
+          }catch{locatorRepairObservation=undefined;/* never change result or error of ordinary run */}
+        }
+        if(!stepError&&step.action==='click'&&!healingCurrentClickSafe)healingPrefixClicksSafe=false;
         stepResults.push({
           index,
           action: step.action,
-          target: getStepTarget(rawStep),
+          target: sanitizeRunDiagnostic(getStepTarget(rawStep)) as string,
           status: stepError ? 'failed' : 'passed',
           durationMs: Date.now() - stepStartedAt,
           screenshot,
           error: stepError?.message ?? null,
+          ...(locatorRepairObservation ? { locatorRepairObservation } : {}),
+          ...(!stepError&&smartHealingBaseline&&healingTrafficSafe&&!blockedGenericTraffic ? {smartHealingBaseline} : {}),
           ...(stepError instanceof VariableEngineError ? {
             variableError: {
               code: stepError.code,
@@ -583,11 +856,16 @@ async function runTest(job: Job<TestJobData>) {
       }
     }
 
+    if(generic){
+      await routeChain;
+      if(blockedGenericTraffic||generic.deadlineAt<=new Date())throw new Error('Workspace run ended with blocked traffic or expired authorization.');
+    }
     if (isAuthRefresh) {
       // SPA login handlers can finish after the click action itself resolves.
       await page.waitForTimeout(500);
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
       const capturedState = await context.storageState({ indexedDB: true });
+      resultSecrets.observeStorageState(capturedState);
       await completeAuthRefresh({
         profileId: runSnapshot.authStateId!,
         authCheckId: test.id,
@@ -596,23 +874,30 @@ async function runTest(job: Job<TestJobData>) {
       });
     }
   } catch (error) {
-    runError = error instanceof Error ? error : new Error(String(error));
+    const message = error instanceof Error ? error.message : String(error);
+    // Browser errors and storage/driver diagnostics can contain URLs, cookies,
+    // paths or data from the authenticated page. Do not retain unsafe details.
+    runError = new Error(
+      (!stepResults.length && (isAuthRefresh || usesSavedAuthentication))
+        ? 'Authentication execution failed. Sensitive diagnostics are omitted.'
+        : sanitizeRunDiagnostic(variableContext.redact(message)) as string
+    );
   } finally {
+    isolationFinishing=true;if(isolationPoll)clearInterval(isolationPoll);
+    if(genericDeadline)clearTimeout(genericDeadline);
+    try { if (context && passiveResponseListener) context.off('response', passiveResponseListener); } catch { /* passive listener cleanup */ }
+    await passiveCollector?.finish().catch(() => undefined);
     await Promise.all([...databaseSessions.values()].map(({ session }) => session.close().catch(() => {
       console.warn('[Worker] Failed to close a database session after the run.');
     })));
     if (context && traceStarted) {
-      const traceName = `${testRunId}.zip`;
-      tracePath = path.join(TRACES_DIR, traceName);
+      traceFilename = `${testRunId}_${artifactAttempt}.zip`;
       try {
-        await context.tracing.stop({ path: tracePath });
-      } catch (traceError) {
-        traceUnavailableReason =
-          traceError instanceof Error
-            ? `Trace generation failed: ${traceError.message}`
-            : 'Trace generation failed';
-        tracePath = null;
-        console.error(`[Worker] Failed to save trace for ${testRunId}:`, traceError);
+        await context.tracing.stop({ path: path.join(TRACES_DIR, traceFilename) });
+      } catch {
+        traceUnavailableReason = 'Trace generation failed';
+        traceFilename = null;
+        console.error(`[Worker] Failed to save trace for ${testRunId}`);
       }
     } else if (context && !traceStarted) {
       traceUnavailableReason ??= 'Trace was not created because browser context failed before tracing started.';
@@ -621,24 +906,62 @@ async function runTest(job: Job<TestJobData>) {
     }
 
     if (context) {
-      await context.close().catch((closeError) => {
-        console.error(`[Worker] Failed to close context for ${testRunId}:`, closeError);
+      // Authenticate/refresh can rotate cookies or browser storage; observe
+      // the final state in memory so matching diagnostics stay private.
+      if (usesSavedAuthentication || (isAuthRefresh && runError)) {
+        const finalState = await context.storageState({ indexedDB: true }).catch(() => undefined);
+        resultSecrets.observeStorageState(finalState);
+      }
+      await context.close().catch(() => {
+        console.error(`[Worker] Failed to close context for ${testRunId}`);
       });
     }
 
-    if (browser) {
-      await browser.close().catch((closeError) => {
-        console.error(`[Worker] Failed to close browser for ${testRunId}:`, closeError);
-      });
+    let isolatedClosed=false;
+    if(isolatedRuntime){
+      try{await isolatedRuntime.close();isolatedClosed=true;}
+      catch{runError??=new Error('Isolated Browser cleanup could not be verified.');}
+    }else if(browser){
+      await browser.close().catch(()=>{console.error('[Worker] Failed to close browser.');});
     }
+    // If launch threw, the runtime contract guarantees its own cleanup. An
+    // uncertain close retains the lease until its bounded expiry instead of
+    // admitting another worker immediately.
+    if(isolationLease&&(isolatedClosed||!isolatedRuntime)){
+      const {key,token}=isolationLease;
+      await redis.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,key,token).catch(()=>{});
+    }
+
   }
 
+  const runtimeEntries = variableContext.getRuntimeEntries();
+  resultSecrets.observeRuntime(runtimeEntries);
+  if (runError) runError = new Error(resultSecrets.text(runError.message) || 'Sensitive diagnostics are omitted.');
   if (isAuthRefresh && runError && runSnapshot.authStateId) {
-    await failAuthRefresh(runSnapshot.authStateId, runError).catch((authError) => {
-      console.error(`[Worker] Failed to update authentication profile ${runSnapshot.authStateId}:`, authError);
+    await failAuthRefresh(runSnapshot.authStateId, runError).catch(() => {
+      console.error('[Worker] Failed to update authentication profile state');
     });
   }
 
+  // Classify only files generated by this exact attempt, after execution has
+  // resolved all sensitive inputs and no more artifact bytes will be written.
+  // An unavailable proof leaves the file quarantined; it cannot fail a Check.
+  if (!omitArtifactsForSecrets && !resultSecrets.hasSensitiveValues && !runtimeEntries.some((entry) => entry.secret)) {
+    const scope = { projectId: test.projectId, runId: testRunId };
+    let proofWriteFailed = false;
+    if (traceFilename && !(await sealOrdinaryArtifact(TRACES_DIR, { ...scope, kind: 'trace', filename: traceFilename }))) {
+      proofWriteFailed = true;
+    }
+    for (let offset = 0; offset < screenshots.length; offset += 8) {
+      const sealed = await Promise.all(screenshots.slice(offset, offset + 8).map((filename, position) =>
+        sealOrdinaryArtifact(SCREENSHOTS_DIR, { ...scope, kind: 'screenshot', filename, index: offset + position })
+      ));
+      if (sealed.includes(false)) proofWriteFailed = true;
+    }
+    if (proofWriteFailed) console.warn('[Worker] An artifact was archived because its provenance could not be recorded.');
+  }
+
+  if(optionalTelemetryBlocked&&stepResults.length)stepResults[stepResults.length-1].optionalTelemetryBlocked=optionalTelemetryBlocked;
   const completionData = {
       status: runError ? 'FAILED' : 'PASSED',
       finishedAt: new Date(),
@@ -646,17 +969,17 @@ async function runTest(job: Job<TestJobData>) {
       currentStep: runError ? currentStep : steps.length,
       totalSteps: steps.length,
       screenshots,
-      stepResults: JSON.parse(JSON.stringify(stepResults)) as Prisma.InputJsonValue,
+      stepResults: JSON.parse(JSON.stringify(resultSecrets.stepResults(stepResults))) as Prisma.InputJsonValue,
       error: runError ? runError.message : null,
-      tracePath: tracePath ? `${testRunId}.zip` : null,
+      tracePath: traceFilename,
       traceUnavailableReason
     } as const;
-  await completeSuiteChild(testRunId, completionData.status, variableContext.getRuntimeEntries(), completionData);
+  await completeSuiteChild(testRunId, completionData.status, resultSecrets.handoffEntries(runtimeEntries), completionData);
 
   const finalRun = await prisma.testRun.findUnique({ where: { id: testRunId } });
   if (finalRun && !isAuthRefresh) {
-    await notifyRunResult(finalRun).catch((notifyError) => {
-      console.error('[Worker] Notification error:', notifyError);
+    await notifyRunResult(finalRun).catch(() => {
+      console.error('[Worker] Notification failed.');
     });
   }
 

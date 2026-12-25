@@ -1,0 +1,80 @@
+/* Scoped to Workspace; ordinary Check/Security layouts remain unchanged. */
+.wt-workspace-layout,.wt-workspace-main,.wt-workspace-conversation,.wt-workspace-turn { min-width: 0; }
+.wt-workspace-mobile-dialogs { display:flex; gap:8px; align-items:center; }
+.wt-workspace-sidebar .ant-card-body { max-height:65vh; overflow-y:auto; }
+.wt-workspace-sidebar .ant-btn { min-width:0; }
+.wt-workspace-sidebar .ant-btn .ant-space {min-width:0;max-width:100%;}
+.wt-workspace-conversation .ant-card-head-wrapper {flex-wrap:wrap;gap:4px;}
+.wt-workspace-conversation .ant-card-head-title {white-space:normal;overflow-wrap:anywhere;}
+.wt-workspace-thread,.wt-workspace-composer { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.wt-workspace-turn { display:flex; flex-direction:column; gap:6px; }
+.wt-workspace-user { display:flex; flex-direction:column; align-items:flex-end; margin-inline-start:clamp(0px,5vw,36px); }
+.wt-workspace-message-meta { font-size:11px; }
+.wt-workspace-user-bubble { background:var(--wt-color-info-surface,#e6f4ff); color:var(--wt-color-text,#222); border-radius:12px 12px 3px 12px; padding:8px 12px; max-width:100%; }
+.wt-workspace-answer,.wt-workspace-summary { display:flex; min-width:0; padding:8px 10px; border:1px solid var(--wt-color-border,#ddd); border-radius:9px; }
+.wt-workspace-summary { justify-content:space-between;align-items:center;flex-wrap:wrap;gap:2px; }
+.wt-workspace-report { border-top:1px solid var(--wt-color-border,#ddd); padding-top:6px; min-width:0; }
+.wt-workspace-composer { margin-top:12px; padding-top:10px; border-top:1px solid var(--wt-color-border,#ddd); }
+.wt-workspace-model { min-width:0; overflow-wrap:anywhere; }
+.wt-workspace-plan,.wt-workspace-network,.wt-workspace-plan-check { border:1px solid var(--wt-color-border,#ddd); border-radius:8px; padding:8px; min-width:0; overflow-wrap:anywhere; }
+.wt-workspace-plan[open]>summary,.wt-workspace-plan-check[open]>summary { margin-bottom:8px; }
+.wt-workspace-plan-check { background:var(--wt-color-surface-hover,#fafafa); }
+.wt-workspace-steps { display:flex; flex-wrap:wrap; gap:4px 8px; margin-block-start:6px; }
+.wt-workspace-exact-step,.wt-workspace-run { border-inline-start:2px solid var(--wt-color-border,#ddd); padding:4px 8px; min-width:0; }
+.wt-workspace-conversation summary { cursor:pointer; }
+.wt-workspace-conversation .ant-space-item,.wt-workspace-conversation .ant-typography { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.wt-workspace-conversation .ant-alert { flex-wrap:wrap; gap:6px; }
+.wt-workspace-conversation .ant-alert-action { margin-inline-start:0; }
+@media (max-width:575px) {
+  .wt-workspace-conversation .ant-card-body {padding:8px;}
+  .wt-workspace-user-bubble {padding:7px 8px;}
+  .wt-workspace-user {margin-inline-start:10px;}
+  .wt-workspace-mobile-dialogs {gap:4px;}
+  .wt-workspace-answer,.wt-workspace-summary {padding:6px;}
+  .wt-workspace-conversation .ant-alert-action {flex-basis:100%;}
+  .wt-workspace-conversation .ant-alert-action .ant-btn {white-space:normal; height:auto; min-height:32px;}
+}
+
+/* The title and actions must not compete for a narrow mobile card header. */
+@media (max-width: 575px) {
+  .wt-workspace-conversation > .ant-card-head,
+  .wt-workspace-diagnostics > .ant-card-head { min-height:0; padding:8px 12px; }
+  .wt-workspace-conversation > .ant-card-head .ant-card-head-wrapper,
+  .wt-workspace-diagnostics > .ant-card-head .ant-card-head-wrapper {
+    display:grid; grid-template-columns:minmax(0,1fr); align-items:start; gap:4px;
+  }
+  .wt-workspace-conversation > .ant-card-head .ant-card-head-title,
+  .wt-workspace-diagnostics > .ant-card-head .ant-card-head-title {
+    min-width:0; max-width:100%; width:100%; padding:0; white-space:normal;
+  }
+  .wt-workspace-conversation > .ant-card-head .wt-section-card__title,
+  .wt-workspace-diagnostics > .ant-card-head .wt-section-card__title {
+    display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2;
+    overflow:hidden; overflow-wrap:anywhere; white-space:normal; line-height:1.35;
+  }
+  .wt-workspace-conversation > .ant-card-head .ant-card-extra,
+  .wt-workspace-diagnostics > .ant-card-head .ant-card-extra {
+    margin-inline-start:0; padding:0; justify-self:start; max-width:100%;
+  }
+}
+/* Chat composer stays visible while dialogue grows; no overlay modal for model consent. */
+.wt-workspace-composer { position:sticky; bottom:0; z-index:2; background:var(--ant-color-bg-container,#fff); padding-bottom:8px; box-shadow:0 -4px 12px rgba(0,0,0,.035); }
+.wt-workspace-thread { min-height:100px; }
+.wt-workspace-composer .ant-input { resize:none; }
+@media (max-width:575px) {.wt-workspace-composer {padding:8px 0;}.wt-workspace-model {font-size:12px;}}
+
+/* Keep the conversation scrolling independently of the input. */
+.wt-workspace-thread { max-height:clamp(170px,calc(100dvh - 380px),680px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:2px 3px 4px; }
+@media (max-width:575px) {.wt-workspace-thread {max-height:clamp(145px,calc(100dvh - 530px),360px);} .wt-workspace-composer {position:sticky;bottom:0;} }
+/* On narrow screens the composer is anchored to the viewport, rather than
+   disappearing below the history and project selectors. */
+@media (max-width:575px) {
+  .wt-workspace-conversation > .ant-card-body:has(.wt-workspace-composer) {padding-bottom:210px;}
+  .wt-workspace-composer {position:fixed;z-index:20;bottom:env(safe-area-inset-bottom,0px);left:12px;right:12px;margin:0;padding:10px 12px;max-height:58dvh;overflow-y:auto;border:1px solid var(--ant-color-border-secondary,#ddd);border-radius:12px 12px 0 0;background:var(--ant-color-bg-container,#fff);box-shadow:0 -4px 18px rgba(0,0,0,.10);}
+  .wt-workspace-thread {max-height:clamp(145px,calc(100dvh - 500px),420px);}
+}
+
+@media (max-width:575px) { .wt-workspace-context > .ant-card-body {padding:10px;} .wt-workspace-context .ant-select {min-width:0;max-width:100%;} .wt-workspace-context .ant-space-item {min-width:0;} }
+
+.wt-workspace-run-history { max-height: 170px; overflow-y: auto; display: grid; gap: 4px; }
+.wt-workspace-run-history .ant-btn { justify-content: flex-start; min-height: 28px; }
