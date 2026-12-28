@@ -1,3 +1,5 @@
+import {apiImportRoutes} from './routes/api-import';
+import {browserObservationRoutes} from './routes/browser-observations';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import fastifyJwt from '@fastify/jwt';
@@ -182,6 +184,8 @@ async function start() {
 
   await fastify.register(authRoutes);
   await fastify.register(executionRoutes);
+  await fastify.register(apiImportRoutes);
+  await fastify.register(browserObservationRoutes);
   await fastify.register(localizationRoutes);
   await fastify.register(createBrowserSessionRoutes().routes);
 

@@ -702,7 +702,7 @@ const planRecords = (value: unknown) => Array.isArray(value) ? value.filter((row
 const planRecord = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 function GenericPlan({ operation, details, projectId }: { operation: GenericWorkspaceOperation; details?: Record<string, unknown>; projectId: string }) {
   const { t } = useTranslation();
-  const { kind, steps, appendSteps, httpAssertions } = operation;
+  const { kind, steps, appendSteps, httpAssertions, replaceHttpAssertion } = operation;
   const before = planRecord(details?.before); const after = planRecord(details?.after);
   const check = planRecord(details?.check); const suite = planRecord(details?.suite);
   const approvedChecks = planRecords(details?.checks);
@@ -753,9 +753,13 @@ function GenericPlan({ operation, details, projectId }: { operation: GenericWork
       {operation.schedule && <div className="wt-workspace-network"><Typography.Text strong>{operation.schedule.name}</Typography.Text><Typography.Paragraph style={{margin:0,...wrapText}}>{operation.schedule.cron} · {operation.schedule.timezone}</Typography.Paragraph><Tag color="gold">{t('aiWorkspace.scheduleDraft')}</Tag></div>}
     </>}
     {kind === 'CREATE_SCHEDULE' && <Alert showIcon type="info" message={t('aiWorkspace.scheduleDraft')} />}
+    {kind === 'RUN_SUITE' && details && Boolean(details.nativeSideEffects) && <Alert showIcon type={details.nativeSideEffects==='SYNTHETIC_ISOLATED'?'warning':'info'} message={details.nativeSideEffects==='SYNTHETIC_ISOLATED'?t('apiImport.syntheticRunNotice'):t('apiImport.nativeRunNotice')} description={planRecords(details.approvedHttpMutations).map((r,index)=><div key={index}><Typography.Text code>{String(r.method)} {String(r.origin)}{String(r.path)}</Typography.Text></div>)}/>}
+    {kind === 'CREATE_WORKFLOW' && details && Boolean(details.importPreviewId) && <Alert showIcon type="info" message={t('apiImport.importedPlanNotice')}/>}
+
     {steps && <><Typography.Text strong>{t('aiWorkspace.typedSteps')} · {steps.length}</Typography.Text><TypedSteps steps={steps} /></>}
     {appendSteps && <><Typography.Text strong>{t('aiWorkspace.newSteps')} · {appendSteps.length}</Typography.Text><TypedSteps steps={appendSteps} /></>}
     {httpAssertions && <><Typography.Text strong>{t('aiWorkspace.addedAssertions')}</Typography.Text>{httpAssertions.map(change => <div key={change.stepIndex}><Typography.Text strong>{t('step.numberedTitle', { number: change.stepIndex + 1 })}</Typography.Text><ul style={{ margin: '4px 0', paddingInlineStart: 20 }}>{change.assertions.map((assertion, index) => <li key={index} style={wrapText}>{[assertion.type, assertion.name ?? assertion.path, assertion.expectedType ?? (assertion.expected === undefined ? undefined : JSON.stringify(assertion.expected))].filter(value => value != null && value !== '').join(' · ')}</li>)}</ul></div>)}</>}
+    {replaceHttpAssertion && <><Typography.Text strong>{t('aiWorkspace.replacedAssertion', { step: replaceHttpAssertion.stepIndex + 1, assertion: replaceHttpAssertion.assertionIndex + 1 })}</Typography.Text><Typography.Text code style={wrapText}>{JSON.stringify(replaceHttpAssertion.expected)}</Typography.Text></>}
     {!!details?.discovery && typeof details.discovery==='object' && <Alert showIcon type={(details.discovery as Record<string,unknown>).status==='CONFIRMED'?'success':'warning'} message={t((details.discovery as Record<string,unknown>).status==='CONFIRMED'?'aiWorkspace.discoveryConfirmed':(details.discovery as Record<string,unknown>).automaticApprovalId?'aiWorkspace.discoveryAuthorized':'aiWorkspace.discoveryUnverified')} description={t((details.discovery as Record<string,unknown>).status==='CONFIRMED'?'aiWorkspace.discoveryConfirmedDescription':(details.discovery as Record<string,unknown>).automaticApprovalId?'aiWorkspace.discoveryAuthorizedDescription':'aiWorkspace.discoveryApprovalDescription')}/>}
     {kind==='DISCOVERY_EDIT'&&Array.isArray(details?.insertedSteps)&&<><Typography.Text strong>{t('aiWorkspace.discoveryInsert')} {Number(details.insertAt)+1}</Typography.Text><TypedSteps steps={details.insertedSteps as Step[]}/></>}
     {kind==='CREATE_DRAFT'&&!details?.discovery&&<Tag color="orange">{t('aiWorkspace.discoveryUnverified')}</Tag>}

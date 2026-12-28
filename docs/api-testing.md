@@ -1,6 +1,6 @@
 # HTTP API Checks
 
-HTTP requests are regular Check steps and execute in the existing backend worker. They share the Check's Variable Context, so resolved values follow the existing order: runtime, run input, Test Data, Environment, then Project Variables. JSON bodies preserve the type of an exact `{{VARIABLE}}` reference; mixed text is interpolated as a string.
+HTTP requests are regular Check steps and execute in the existing backend worker. For the v0.7.0 candidate, see [API import](api-import.md), [contract testing](contract-testing.md) and [Browser → API observations](browser-to-api.md); these entry points use the native HTTP action rather than a second executor. They share the Check's Variable Context, so resolved values follow the existing order: runtime, run input, Test Data, Environment, then Project Variables. JSON bodies preserve the type of an exact `{{VARIABLE}}` reference; mixed text is interpolated as a string.
 
 ## Safety defaults
 
@@ -22,8 +22,8 @@ HTTP captures can be consumed by later Browser, SQL, and HTTP steps in a Check. 
 
 ## Private/VPC networking
 
-Prefer a stable internal DNS name and a narrowly scoped server-level `WRIGHTTEST_HTTP_ALLOWED_HOSTS` value. Do not add broad CIDR bypasses or disable the public egress checks. Keep the worker network restricted to required destinations at the container/VPC firewall as defense in depth. The current implementation does not provide per-project private-network policies or OAuth flows.
+Private execution introduced in v0.6.0 requires independent operator-level exact pins and a separate Owner-approved project/Environment grant. See [private environments](private-environments.md). The installation-wide legacy HTTP allowlist is not a substitute for the private execution grant or CI scope. No broad CIDR bypasses, disabled egress checks or automatic OAuth flow are supported. Keep the worker network restricted to required staging destinations.
 
 ## Interchange
 
-HTTP step configuration is preserved by WrightTest `.spec.ts` import/export metadata. Secret values are not expanded into exported source; credential references should be supplied through the external test process environment.
+Ordinary HTTP step configuration is preserved by WrightTest `.spec.ts` import/export metadata. For a Check using native JSON Schema assertions, standalone generated Playwright export fails explicitly rather than weakening the contract; use native saved execution and reporting. Secret values are not expanded into exported source; credential references should be supplied through the external test process environment.

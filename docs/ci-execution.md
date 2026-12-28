@@ -1,4 +1,4 @@
-# CI execution and CLI (0.6.0 release candidate)
+# CI execution and CLI (local candidate; introduced in v0.6.0)
 
 WrightTest executes an existing Check or Suite using its native queue and run history. The caller does not need Playwright, database credentials or an AI model. The CI target is a previously deployed staging build, not a deployment created by WrightTest.
 
@@ -10,7 +10,7 @@ WrightTest executes an existing Check or Suite using its native queue and run hi
 npm ci
 npm run build -w cli
 npm pack -w cli --pack-destination .
-npm install --global ./wrighttest-cli-0.6.0.tgz
+npm install --global ./wrighttest-cli-0.7.0.tgz
 wrighttest --version
 ```
 
@@ -38,7 +38,7 @@ The stable API is `/v1/executions`: POST trigger, GET version, GET /:id, POST /:
 
 ## GitHub Actions
 
-Copy [the reusable workflow](../examples/ci/github-wrighttest.yml) to the client repo. Call it from a trusted push/PR workflow after successful build/deploy, passing the actual deployed SHA, or use its manual dispatch. Set protected environment variables `STAGING_VERSION_URL`, `WRIGHTTEST_URL`, `WRIGHTTEST_PROJECT`, `WRIGHTTEST_ENVIRONMENT`, `WRIGHTTEST_SUITE`; provide the scoped token as a protected secret. Configure the stable **WrightTest quality gate** job as required. The /version endpoint must return `{"commit":"<deployed SHA>"}`; use merge SHA rather than head SHA when that is what was deployed. Do not execute arbitrary fork code on a trusted runner or use pull_request_target to checkout untrusted head. An untrusted PR requires separate trusted approval; skipped/untrusted is not PASS. For private control plane use a protected self-hosted runner with existing access, without opening the test targets publicly. The pinned npm package must first be published or installed from a trusted internal registry/local tarball; this RC has not been published.
+Copy [the reusable workflow](../examples/ci/github-wrighttest.yml) to the client repo. Call it from a trusted push/PR workflow after successful build/deploy, passing the actual deployed SHA, or use its manual dispatch. Set protected environment variables `STAGING_VERSION_URL`, `WRIGHTTEST_URL`, `WRIGHTTEST_PROJECT`, `WRIGHTTEST_ENVIRONMENT`, `WRIGHTTEST_SUITE`; provide the scoped token as a protected secret. Configure the stable **WrightTest quality gate** job as required. The /version endpoint must return `{"commit":"<deployed SHA>"}`; use merge SHA rather than head SHA when that is what was deployed. Do not execute arbitrary fork code on a trusted runner or use pull_request_target to checkout untrusted head. An untrusted PR requires separate trusted approval; skipped/untrusted is not PASS. For private control plane use a protected self-hosted runner with existing access, without opening the test targets publicly. The pinned npm package must first be published or installed from a trusted internal registry/local tarball; the local candidates have not been published.
 
 ## GitLab CI
 

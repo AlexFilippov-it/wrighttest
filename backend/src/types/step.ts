@@ -43,6 +43,7 @@ export interface Step {
       | { type: 'jsonPathType'; path: string; expectedType: 'string' | 'number' | 'boolean' | 'object' | 'array' | 'null' }
       | { type: 'jsonArrayLength'; path: string; expected: number }
       | { type: 'textContains' | 'textEquals'; expected: string }
+      | { type: 'jsonSchema'; dialect?: 'draft-07' | '2020-12'; schema: Record<string, unknown> }
     >;
     capture?: Array<{
       source: 'jsonPath' | 'responseHeader' | 'status' | 'responseTime' | 'textBody';

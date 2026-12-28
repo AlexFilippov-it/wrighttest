@@ -1,6 +1,6 @@
 # WrightTest Docker Images
 
-WrightTest is a self-hosted Browser/API/SQL test automation platform powered by Playwright. This repository draft is not a registry update: the local v0.6.0 Production Workflows candidate has not been published.
+WrightTest is a self-hosted Browser/API/SQL test automation platform powered by Playwright. This repository draft is not a registry update: the local v0.6.0 Production Workflows and in-development v0.7.0 Intelligent API Testing candidates have not been published.
 
 - Website: https://wrighttest.com
 - GitHub repository: https://github.com/AlexFilippov-it/wrighttest
@@ -15,7 +15,7 @@ WrightTest is published as a multi-container stack:
 - `postgres:16-alpine` - official PostgreSQL image.
 - `redis:7-alpine` - official Redis image.
 
-The ordinary published v0.5.0 application images target `linux/amd64`; the optional isolated runtime images are amd64/arm64. Apple Silicon hosts require emulation for the ordinary components. Pin the verified published 0.5.0 tags and matching installation/seccomp files. The 0.6.0 candidate must be source-built until its separate publish approval; see [installation](installation.md).
+The ordinary published v0.5.0 application images target `linux/amd64`; the optional isolated runtime images are amd64/arm64. Apple Silicon hosts require emulation for the ordinary components. Pin the verified published 0.5.0 tags and matching installation/seccomp files. The 0.6.0 and 0.7.0 candidates must be source-built until separate publish approval; see [installation](installation.md).
 
 ## Run From Docker Hub
 

@@ -221,6 +221,12 @@ export async function aiWorkspaceRoutes(app:FastifyInstance){
     // Already-started ordinary requests may finish; no subsequent Workspace
     // action is authorized and their result remains available via the Run link.
     if(task.suiteRunId){
+      const native=await tx.suiteRun.findFirst({where:{id:task.suiteRunId,workspaceTaskRef:task.id},select:{executionInvocationId:true}});
+      if(native?.executionInvocationId){
+        const inv=await tx.executionInvocation.findUnique({where:{id:native.executionInvocationId},select:{tokenId:true}});
+        await tx.executionInvocation.updateMany({where:{id:native.executionInvocationId,cancelledAt:null},data:{cancelledAt:new Date()}});
+        if(inv)await tx.apiToken.updateMany({where:{id:inv.tokenId,profile:'CI_EXECUTION',revokedAt:null},data:{revokedAt:new Date()}});
+      }
       await tx.suiteRun.updateMany({where:{id:task.suiteRunId,workspaceTaskRef:task.id,status:'RUNNING'},data:{status:'CANCELLED',finishedAt:new Date(),outputSnapshot:null,error:'AI Workspace cancelled.'}});
       await tx.testRun.updateMany({where:{suiteRunId:task.suiteRunId,workspaceTaskRef:task.id,status:'PENDING'},data:{status:'FAILED',finishedAt:new Date(),durationMs:0,error:'AI Workspace cancelled before start.'}});
     }

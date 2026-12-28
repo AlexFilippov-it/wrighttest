@@ -345,6 +345,9 @@ function __wtGenerate(generator: string, options: Record<string, string | number
 }
 
 export function exportToSpec(steps: Step[], opts: ExportOptions): string {
+  if (steps.some(step => step.http?.assertions?.some(assertion => assertion.type === 'jsonSchema'))) {
+    throw new Error('Standalone Playwright exports do not support native JSON Schema assertions; use WrightTest CLI.');
+  }
   const { testName, variables = {}, useEnvVars = false, testData = [] } = opts;
   const hasHttpSteps = steps.some((step) => step.action === 'httpRequest');
   const hasAssertions = steps.some((step) => step.action.startsWith('assert') || (step.action === 'httpRequest' && Boolean(step.http?.assertions?.length)));

@@ -58,6 +58,12 @@ Review each section, dependency, assertion, capture and actual Run. A generated 
 
 See [HTTP/API testing](api-testing.md), [database testing](database-testing.md), and [user guide](user-guide.md).
 
+### Import a reviewed API workflow (v0.7.0 candidate)
+
+Use **Import API Tests** to prepare a selected safe preview from an existing API description or retained Browser API observation. From the unapplied preview choose **Copy selected import details for AI Workspace** and include the exact operations/expected statuses in a plain-language authoring request. Provide actual required business values, an explicit schema choice, typed capture, and known read-only SQL alias/table where relevant. The model receives a bounded import inventory, not raw credentials or imported scripts; the backend materializes the selected request/contract rather than trusting invented endpoints. Review the native saved draft in the same project/Environment and confirm a separate authorized run.
+
+See [API import and typed authoring](api-import.md), [JSON Schema contracts](contract-testing.md) and [Browser → API](browser-to-api.md) for supported boundaries. No new autonomous API executor, extra passive Security requests, or automatic write replay is implied. Local live-model acceptance is recorded separately.
+
 ## 5. Diagnose a failure and repair only the locator
 
 > Investigate the failed browser Check. Determine whether the evidence is consistent with a changed locator or an application defect. Suggest a verified locator repair without modifying business assertions.

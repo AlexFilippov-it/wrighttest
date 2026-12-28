@@ -1781,6 +1781,7 @@ export default function ProjectPage() {
             >
               <Button icon={<UploadOutlined />} loading={importing}>{t('project.importSpec')}</Button>
             </Upload>
+            <Button icon={<UploadOutlined />} onClick={() => navigate(`/projects/${projectId}/api-import`)}>{t('apiImport.title')}</Button>
             <Button icon={<PlayCircleOutlined />} onClick={openRunSuiteModal}>{t('project.runSuite')}</Button>
           </Space>
         );

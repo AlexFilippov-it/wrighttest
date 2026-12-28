@@ -11,6 +11,7 @@ import ProjectShell from './shell/ProjectShell';
 import { loadInstanceLocale } from './localization/i18n';
 
 const CiPage = lazy(() => import('./pages/CiPage'));
+const ApiImportPage = lazy(() => import('./pages/ApiImportPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
@@ -80,6 +81,7 @@ function LocalizedRoutes() {
             <Route index element={<Navigate to="checks" replace />} />
             <Route path="overview" element={<ProjectPage />} />
             <Route path="checks" element={<ProjectPage />} />
+            <Route path="api-import" element={<ApiImportPage />} />
             <Route path="shared-blocks" element={<SharedBlocksPage />} />
             <Route path="suites" element={<SuitesPage />} />
             <Route path="suite-runs/:suiteRunId" element={<SuiteRunResultPage />} />

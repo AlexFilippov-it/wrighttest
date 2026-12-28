@@ -48,7 +48,15 @@ export function compileApiSqlAuthoring(raw:z.infer<typeof apiSqlAuthoringSchema>
  * Do not substitute check IDs or infer ambiguous names. Extra work uses the AI planner. */
 export function localExistingSuiteRun(prompt:string,suites:readonly {id:string;name:string}[]):GenericOperation|null{
  const m=/^(?:запусти|выполни|run|execute)\s+(?:один раз\s+|once\s+)?(?:уже созданный\s+|существующий\s+|existing\s+)?(?:suite|набор)\s+[«"']([^»"'\n]{1,200})[»"'](?:\s+(?:один раз|последовательно|once|sequentially))*\s*[.!]?(?:\s*Не создавай новых проверок или наборов[.!]?)?(?:\s*Покажи результат(?: всех(?:\s+[\p{L}]+)?\s+проверок)?[.!]?)?$/iu.exec(prompt.trim());
- if(!m)return null;
+ if(!m){
+   // A precise, explicitly identified synthetic execution command does not
+   // need a second model call. The native binder still validates every
+   // mutation against method/path, exact grant, and confirmation.
+   const exact=/^(?:run|execute)\s+(?:existing\s+)?suite\s+[«"'']([^»"'\n]{1,200})[»"']\s+with\s+suite\s+id\s+([A-Za-z0-9_-]{1,128})\s+on\s+the\s+authorized\s+isolated\s+synthetic\s+staging\s+environment\.\s+i\s+explicitly\s+approve\s+exactly\s+one\s+(?:POST|PUT|PATCH|DELETE)\s+\/[A-Za-z0-9_./-]{0,1023}\.\s+do\s+not\s+retry\s+or\s+repeat\s+writes\.\s+no\s+passive\s+analysis\s+now\.?$/iu.exec(prompt.trim());
+   if(!exact)return null;
+   const identified=suites.filter(s=>s.name===exact[1]&&s.id===exact[2]);
+   return identified.length===1?{kind:'RUN_SUITE',suiteId:identified[0].id,passive:false}:null;
+ }
  const matches=suites.filter(s=>s.name===m[1]);
  return matches.length===1?{kind:'RUN_SUITE',suiteId:matches[0].id,passive:false}:null;
 }

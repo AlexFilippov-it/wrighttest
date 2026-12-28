@@ -2,6 +2,32 @@
 
 Selected product screens use a separate synthetic demo project and the real running application. The release captures are 1440 × 900 viewport images, not full-page scroll captures. Results represent the particular demonstrated Checks and observations, not a universal success rate. See [screenshot workflow](screenshot-workflow.md).
 
+## Intelligent API Testing (v0.7.0 local candidate)
+
+Actual English 1440 × 900 captures from the authorized synthetic fixture. No hosted CI or simulated success image is shown.
+
+![AI Workspace showing immutable API import preview binding and required ORDER_ID handoff before approval](release/v0.7.0/screenshots/ai-imported-workflow-plan.png)
+
+*GPT-6 Luna proposed native Browser, GET, POST and read-only SQL Checks; the preview and typed handoff require approval. Saving the workflow does not issue endpoint requests.*
+
+![AI Workspace actual mixed Suite run with all four native Checks passed](release/v0.7.0/screenshots/ai-native-mixed-suite-run.png)
+
+*The separately approved native execution passed 4/4 Checks. One model call authored the workflow; the run used no model calls and created exactly one synthetic order.*
+
+![OpenAPI import preview with explicitly selected HTTP 200 response and declared JSON Schema](release/v0.7.0/screenshots/api-import-preview.png)
+
+*Only the selected GET is ready for creation; other operations need explicit configuration. Preview sends no target requests.*
+
+![Run Details showing actual Browser GET observation eligible for draft creation](release/v0.7.0/screenshots/browser-api-observations.png)
+
+*The recorded HTTP status is evidence, not an expected assertion. Query values are not kept; known names can become explicit variables.*
+
+![Native JSON Schema assertion fails on an intentionally invalid synthetic price type](release/v0.7.0/screenshots/api-contract-run-fail.png)
+
+*HTTP 200 alone is insufficient: this response failed its approved type contract. The exact assertion edit separately passed as authoring only, not a silent repair after failure.*
+
+See [API import](api-import.md), [JSON Schema contracts](contract-testing.md), [Browser → API](browser-to-api.md) and [v0.7.0 release notes](release/v0.7.0/release-notes.md).
+
 ## Production Workflows (v0.6.0 local candidate)
 
 ![Project CI/CD settings with a selected synthetic Environment and Suite, revision-bound token form and CLI command](release/v0.6.0/screenshots/ci-settings.png)

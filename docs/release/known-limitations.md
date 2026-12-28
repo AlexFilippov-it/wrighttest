@@ -1,5 +1,11 @@
 # Known Release Limitations
 
+## v0.7.0 — Intelligent API Testing candidate
+
+- Candidate scope: bounded static cURL/Postman/OpenAPI import; explicit response-contract assertion; metadata-only observed Browser API traffic, with selected native Check drafts and no automatic replay. The actual supported subset and acceptance remain subject to [the candidate release gates](v0.7.0/release-notes.md).
+- No complete Postman/script runtime, remote reference fetch, full OAuth/file/multipart import, raw HAR/body export, autonomous scanning or universal browser coverage. Unknown expected values and incomplete drafts do not become PASS.
+- Hosted GitHub/GitLab CI and publication are explicitly deferred. Local acceptance must preserve prior permissions and durable data, with upgrade/restore tested on a separate database.
+
 ## v0.6.0 — Production Workflows candidate
 
 - Local native Linux amd64 and mixed-platform Compose smoke, private Browser → HTTP → SQL Suite, CLI and actual JUnit/Allure exports passed; this is targeted acceptance, not full hosted release validation.

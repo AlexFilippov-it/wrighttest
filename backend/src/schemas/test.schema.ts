@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import type { Prisma } from '@prisma/client';
 import { GENERATORS, validateGeneratorOptions } from '../services/test-data-generators';
+import { JsonSchemaContractError, MAX_SCHEMA_ASSERTIONS, validateJsonSchemaContract } from '../services/json-schema-contract';
 
 const TEST_DATA_CASE_LIMIT = 100;
 const TEST_DATA_VARIABLE_LIMIT = 100;
@@ -18,7 +20,8 @@ const HttpAssertionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.enum(['jsonPathEquals', 'jsonPathContains']), path: z.string().min(1).max(256), expected: z.union([z.string().max(2_000), z.number().finite(), z.boolean()]) }),
   z.object({ type: z.literal('jsonPathType'), path: z.string().min(1).max(256), expectedType: z.enum(['string', 'number', 'boolean', 'object', 'array', 'null']) }),
   z.object({ type: z.literal('jsonArrayLength'), path: z.string().min(1).max(256), expected: z.number().int().nonnegative() }),
-  z.object({ type: z.enum(['textContains', 'textEquals']), expected: z.string().max(2_000) })
+  z.object({ type: z.enum(['textContains', 'textEquals']), expected: z.string().max(2_000) }),
+  z.strictObject({ type: z.literal('jsonSchema'), dialect: z.enum(['draft-07', '2020-12']).optional(), schema: z.unknown().refine(value => Boolean(value && typeof value === 'object' && !Array.isArray(value)), { message: 'JSON Schema root must be a JSON object.' }).meta({ type: 'object', additionalProperties: true }) as unknown as z.ZodType<Record<string, Prisma.JsonValue>> })
 ]);
 
 const HttpRequestSchema = z.object({
@@ -104,7 +107,13 @@ const HttpRequestSchema = z.object({
     if (capture.source === 'jsonPath' && !capture.path) ctx.addIssue({ code: 'custom', message: 'JSON path is required for this capture.', path: ['capture', index, 'path'] });
     if (capture.source === 'responseHeader' && !capture.headerName) ctx.addIssue({ code: 'custom', message: 'Header name is required for this capture.', path: ['capture', index, 'headerName'] });
   }
+  const contracts = (http.assertions ?? []).filter(a => a.type === 'jsonSchema');
+  if (contracts.length > MAX_SCHEMA_ASSERTIONS) ctx.addIssue({ code: 'custom', message: 'Too many JSON Schema assertions.', path: ['assertions'] });
   for (const [index, assertion] of (http.assertions ?? []).entries()) {
+    if (assertion.type === 'jsonSchema' && contracts.length <= MAX_SCHEMA_ASSERTIONS) {
+      try { validateJsonSchemaContract(assertion.schema, assertion.dialect); }
+      catch (error) { ctx.addIssue({ code: 'custom', message: error instanceof JsonSchemaContractError ? error.message : 'JSON Schema configuration is invalid.', path: ['assertions', index, 'schema'] }); }
+    }
     if ('path' in assertion && SENSITIVE_FIELD_PATTERN.test(assertion.path) && 'expected' in assertion && assertion.expected !== undefined && !variableReference(String(assertion.expected))) {
       ctx.addIssue({ code: 'custom', message: 'Sensitive JSON assertions must compare against a variable reference.', path: ['assertions', index, 'expected'] });
     }

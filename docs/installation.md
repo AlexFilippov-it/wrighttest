@@ -27,7 +27,7 @@ docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d --wait
 ```
 
-Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. v0.5.0 is the latest verified published release in this document; use the matching `0.5.0` tag for all five images and version-matched Compose/seccomp files. The v0.4.0 and v0.3.0 images remain historical rollback targets. v0.6.0 is an unpublished local candidate and must currently be built from source. Back up PostgreSQL and preserve encryption keys before upgrading; do not start a new release on the only copy of production data. See the [0.6.0 acceptance and restore evidence](release/v0.6.0/acceptance.md).
+Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. v0.5.0 is the latest verified published release in this document; use the matching `0.5.0` tag for all five images and version-matched Compose/seccomp files. The v0.4.0 and v0.3.0 images remain historical rollback targets. v0.6.0 and the in-development v0.7.0 are unpublished local candidates and must currently be built from source. Back up PostgreSQL and preserve encryption keys before upgrading; do not start a new release on the only copy of production data. See the [0.6.0 acceptance and restore evidence](release/v0.6.0/acceptance.md).
 
 ### Windows checkout and shell scripts
 
@@ -59,7 +59,7 @@ docker compose --profile isolated-browser ps
 
 4. Verify backend health and confirm the isolated runtime is ready without disabling security. Sign in, configure an AI provider and approve an explicit Browser Isolation scope in the target project's Security settings as Owner. Use only a permitted primary origin plus necessary read-only dependencies, policy lifetime, request budget and explicit operation approval. See [AI Workspace](ai-workspace.md#3-browser-exploration-and-execution). A running service by itself is not proof of effective Chromium sandboxing; unavailable runtime or invalid approval must fail closed.
 
-For the verified published v0.5.0 release, Docker Hub installs must use **its matching Compose file and seccomp file**, `WRIGHTTEST_IMAGE_TAG=0.5.0`, and all five matching tags. The two runtime images `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway` were published for amd64/arm64; the three base application images are amd64. Do not select the unpublished 0.6.0 tag. The new candidate remains subject to its own release gates. Use the same `.env` settings, then:
+For the verified published v0.5.0 release, Docker Hub installs must use **its matching Compose file and seccomp file**, `WRIGHTTEST_IMAGE_TAG=0.5.0`, and all five matching tags. The two runtime images `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway` were published for amd64/arm64; the three base application images are amd64. Do not select the unpublished 0.6.0 or 0.7.0 tags. Each candidate remains subject to its own release gates. Use the same `.env` settings, then:
 
 ```bash
 docker compose -f docker-compose.hub.yml --profile isolated-browser pull
@@ -84,6 +84,8 @@ Run PostgreSQL 16 and Redis 7 locally, configure root `.env` with `DATABASE_URL`
 Back up PostgreSQL and the Compose volumes for screenshots, traces and authentication state before upgrades. Pull the intended source/image version, review its release notes, apply migrations, then start services and verify health before routing user traffic. Restore into an isolated environment first when validating backups. No automatic rollback of schema migrations is promised.
 
 For source-based upgrades, update the Git checkout and run `docker compose up --build -d --wait`. For Docker Hub upgrades, set the intended already-published `WRIGHTTEST_IMAGE_TAG`, then run `docker compose -f docker-compose.hub.yml pull` and `docker compose -f docker-compose.hub.yml up -d --wait`. A merged Git version does not imply that its Docker images have been published.
+
+For the v0.7.0 Intelligent API Testing candidate, see [API migration limitations](api-migration-limitations.md) for bounded imports and the separate restored-database acceptance requirement. Existing checks and data must not be silently overwritten; publication is not inferred from a local source change.
 
 ## MCP
 

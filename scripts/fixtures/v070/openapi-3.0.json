@@ -1,0 +1,15 @@
+{
+  "openapi":"3.0.3", "info":{"title":"WrightTest v0.7 synthetic shop","version":"1.0.0"},
+  "servers":[{"url":"http://10.207.70.3:8080"}],
+  "paths":{
+    "/products":{"get":{"operationId":"findProducts","parameters":[{"name":"q","in":"query","required":false,"schema":{"type":"string","maxLength":80},"example":"lamp"},{"name":"schema","in":"query","required":false,"schema":{"type":"string","enum":["valid","invalid"]}}],"responses":{"200":{"description":"Product response; invalid fixture switches price to string intentionally","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Products"}}}},"400":{"description":"Invalid query"}}}},
+    "/orders":{"post":{"operationId":"createOrder","security":[{"FixtureBearer":[]}],"requestBody":{"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/CreateOrder"}}}},"responses":{"201":{"description":"Created exactly once for a clientRequestId","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Order"}}}},"400":{"description":"Invalid body"},"401":{"description":"Unauthorized"},"409":{"description":"Duplicate request ID, no extra order"}}}},
+    "/orders/{orderId}":{"get":{"operationId":"getOrder","parameters":[{"name":"orderId","in":"path","required":true,"schema":{"type":"string","format":"uuid"}}],"responses":{"200":{"description":"Existing synthetic order","content":{"application/json":{"schema":{"$ref":"#/components/schemas/Order"}}}},"404":{"description":"Missing order"}}}}
+  },
+  "components":{"securitySchemes":{"FixtureBearer":{"type":"http","scheme":"bearer"}},"schemas":{
+    "Product":{"type":"object","required":["id","name","price","currency"],"additionalProperties":false,"properties":{"id":{"type":"string"},"name":{"type":"string"},"price":{"type":"integer","minimum":1},"currency":{"type":"string","enum":["RUB"]}}},
+    "Products":{"type":"object","required":["products","count"],"additionalProperties":false,"properties":{"products":{"type":"array","items":{"$ref":"#/components/schemas/Product"}},"count":{"type":"integer","minimum":0}}},
+    "CreateOrder":{"type":"object","required":["productId","quantity","clientRequestId","password"],"additionalProperties":false,"properties":{"productId":{"type":"string","enum":["lamp-001"]},"quantity":{"type":"integer","enum":[1]},"clientRequestId":{"type":"string","format":"uuid"},"password":{"type":"string","format":"password","minLength":20,"maxLength":128}}},
+    "Order":{"type":"object","required":["orderId","productId","quantity","price","status"],"additionalProperties":false,"properties":{"orderId":{"type":"string","format":"uuid"},"productId":{"type":"string","enum":["lamp-001"]},"quantity":{"type":"integer","enum":[1]},"price":{"type":"integer","enum":[3200]},"status":{"type":"string","enum":["CREATED"]}}}
+  }}
+}

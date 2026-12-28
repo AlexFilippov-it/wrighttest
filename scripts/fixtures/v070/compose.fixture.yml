@@ -1,0 +1,90 @@
+# Acceptance-only overlay. Use a new disposable Compose project and unique unused host ports.
+services:
+  backend:
+    networks: [default, v070_fixture]
+    extra_hosts:
+      - 'private.v070.wt-fixture.test:10.207.71.3'
+  isolated-browser:
+    environment:
+      WT_BROWSER_CA_FILE: /run/wt-ca/ca.pem
+    volumes:
+      - ./output/v070-acceptance/private-fixture/ca.pem:/run/wt-ca/ca.pem:ro
+  v070-fixture-shop:
+    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-backend:${WRIGHTTEST_IMAGE_TAG:-local}
+    entrypoint: ["node", "/fixture-src/shop.cjs"]
+    user: "1000:1000"
+    working_dir: /app
+    environment:
+      NODE_PATH: /app/node_modules
+      FIXTURE_HTTP_HOST: 10.207.70.3
+      FIXTURE_HTTP_PORT: 8080
+      FIXTURE_HTTPS_HOST: 10.207.71.3
+      FIXTURE_HTTPS_PORT: 8443
+      FIXTURE_TLS_DIR: /fixture-tls
+      FIXTURE_PG_HOST: 10.207.70.4
+      FIXTURE_PG_PORT: 5432
+      FIXTURE_PG_PASSWORD: ${WT_V070_WRITER_PASSWORD:?required}
+      FIXTURE_API_TOKEN: ${WT_V070_API_TOKEN:?required}
+      FIXTURE_QUERY_CANARY: ${WT_V070_QUERY_CANARY:?required}
+      FIXTURE_BODY_CANARY: ${WT_V070_BODY_CANARY:?required}
+    volumes:
+      - ./scripts/fixtures/v070:/fixture-src:ro
+      - ./output/v070-acceptance/private-fixture:/fixture-tls:ro
+    networks:
+      v070_fixture:
+        ipv4_address: 10.207.70.3
+      isolated_egress:
+        ipv4_address: 10.207.71.3
+    depends_on:
+      v070-fixture-db:
+        condition: service_healthy
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    sysctls:
+      net.ipv4.ip_forward: '0'
+      net.ipv6.conf.all.disable_ipv6: '1'
+    pids_limit: 64
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://10.207.70.3:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  v070-fixture-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: fixture_v070
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${WT_V070_PG_PASSWORD:?required}
+      WT_V070_WRITER_PASSWORD: ${WT_V070_WRITER_PASSWORD:?required}
+      WT_V070_READER_PASSWORD: ${WT_V070_READER_PASSWORD:?required}
+    networks:
+      v070_fixture:
+        ipv4_address: 10.207.70.4
+    volumes:
+      - v070_fixture_db:/var/lib/postgresql/data
+      - ./scripts/fixtures/v070/init.sql:/docker-entrypoint-initdb.d/10-fixture.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL','pg_isready -h 127.0.0.1 -U postgres -d fixture_v070']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+networks:
+  v070_fixture:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 10.207.70.0/28
+  isolated_egress:
+    # Dedicated fixture-only gateway segment; no DB or backend connected.
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "true"
+    ipam:
+      config:
+        - subnet: 10.207.71.0/28
+volumes:
+  v070_fixture_db:

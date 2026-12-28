@@ -7,6 +7,7 @@ import { request as httpsRequest } from 'node:https';
 import { URL } from 'node:url';
 import ipaddr from 'ipaddr.js';
 import type { Step } from '../types/step';
+import { evaluateJsonSchemaContracts, preflightJsonSchemaContracts, JsonSchemaContractError, MAX_SCHEMA_ASSERTIONS, validateJsonSchemaContract, type JsonSchemaContract, type JsonSchemaResult } from './json-schema-contract';
 import { isSecretVariableName, VariableContext, type VariableValue } from '../utils/variable-context';
 
 const MAX_REQUEST_BYTES = 512 * 1024;
@@ -221,6 +222,7 @@ function assertionFailureMessage(
       const actual = jsonPathValue(json, assertion.path);
       return `JSON path ${assertion.path} expected array length ${assertion.expected}; actual value was ${diagnosticType(actual)}.`;
     }
+    case 'jsonSchema': return 'Response JSON did not satisfy the saved schema.';
     case 'textContains':
     case 'textEquals': return `Response text did not satisfy ${assertion.type === 'textContains' ? 'contains' : 'equals'}; actual response length was ${text.length} characters.`;
   }
@@ -357,9 +359,15 @@ function buildBody(http: NonNullable<Step['http']>, context: VariableContext, st
   return params.toString();
 }
 
-function buildAssertions(assertions: HttpAssertion[], status: number, durationMs: number, headers: Record<string, string | string[] | undefined>, json: unknown, text: string, context: VariableContext, omitExpectedValue = false) {
+function buildAssertions(assertions: HttpAssertion[], status: number, durationMs: number, headers: Record<string, string | string[] | undefined>, json: unknown, text: string, context: VariableContext, omitExpectedValue = false, contractResults: JsonSchemaResult[] = []) {
+  let contractIndex = 0;
   return assertions.map((assertion) => {
     let passed = false;
+    if (assertion.type === 'jsonSchema') {
+      const result = contractResults[contractIndex++];
+      if (!result) throw new HttpRequestError('JSON Schema validator did not produce a result.', 'HTTP_CONFIGURATION');
+      return { type: assertion.type, passed: result.passed, message: result.passed ? 'Assertion passed.' : context.redact(result.keyword === 'invalidJson' ? 'Response is not valid JSON (path /, keyword invalidJson).' : `JSON Schema violation at ${result.path} (keyword ${result.keyword}).`) };
+    }
     switch (assertion.type) {
       case 'statusEquals': passed = status === assertion.expected; break;
       case 'statusIn': passed = assertion.expected.includes(status); break;
@@ -436,6 +444,13 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
   mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>, resolveAddress?:(url:URL)=>Promise<ResolvedAddress>) {
   const config = step.http;
   if (!config) throw new HttpRequestError('HTTP request configuration is required.', 'HTTP_CONFIGURATION');
+  const schemaContracts = (config.assertions ?? []).filter((a): a is JsonSchemaContract => a.type === 'jsonSchema');
+  // Recheck stored/imported definitions before making a request, including write-bearing steps.
+  try {
+    if (schemaContracts.length > MAX_SCHEMA_ASSERTIONS) throw new JsonSchemaContractError('Too many JSON Schema assertions.');
+    for (const a of schemaContracts) validateJsonSchemaContract(a.schema, a.dialect);
+    await preflightJsonSchemaContracts(schemaContracts);
+  } catch (error) { throw new HttpRequestError(error instanceof JsonSchemaContractError ? error.message : 'JSON Schema configuration is invalid.', 'HTTP_CONFIGURATION'); }
   const url = parseUrl(context.interpolate(config.url, { stepIndex }));
   let hasDirectCredentials = false;
   const rememberSecret = (value: unknown) => {
@@ -494,10 +509,20 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
   const text = response.body.toString('utf8');
   const contentType = String(response.headers['content-type'] ?? '');
   let json: unknown;
-  if (/json/i.test(contentType) && text) {
-    try { json = JSON.parse(text); } catch { throw new HttpRequestError('The server returned an invalid JSON response.', 'HTTP_NETWORK'); }
+  let parsedJson = false;
+  if ((/json/i.test(contentType) && text) || schemaContracts.length) {
+    try { json = JSON.parse(text); parsedJson = true; }
+    catch { if (!schemaContracts.length) throw new HttpRequestError('The server returned an invalid JSON response.', 'HTTP_NETWORK'); }
   }
-  const assertions = buildAssertions(config.assertions ?? [], response.status, durationMs, response.headers, json, text, context, hasDirectCredentials || step.secret === true);
+  let contractResults: JsonSchemaResult[] = [];
+  if (schemaContracts.length) {
+    if (!parsedJson) contractResults = schemaContracts.map(() => ({ passed: false, path: '/', keyword: 'invalidJson' }));
+    else {
+      try { contractResults = await evaluateJsonSchemaContracts(schemaContracts, json); }
+      catch { throw new HttpRequestError('JSON Schema validator failed or exceeded its limits.', 'HTTP_CONFIGURATION'); }
+    }
+  }
+  const assertions = buildAssertions(config.assertions ?? [], response.status, durationMs, response.headers, json, text, context, hasDirectCredentials || step.secret === true, contractResults);
   if (observeResponse) {
     // Match only the real, existing status assertion on the final response.
     // No additional URL is accessed and ordinary safeUrl output stays intact.
@@ -505,7 +530,7 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
       const statusAssertions = (config.assertions ?? []).flatMap((assertion, index) =>
         assertion.type === 'statusEquals' ? [{ expectedStatus: assertion.expected, passed: assertions[index].passed }] : []);
       const jsonAssertions = (config.assertions ?? []).flatMap((assertion, index) =>
-        ['jsonPathExists', 'jsonPathType', 'jsonArrayLength', 'jsonPathEquals', 'jsonPathContains'].includes(assertion.type)
+        ['jsonPathExists', 'jsonPathType', 'jsonArrayLength', 'jsonPathEquals', 'jsonPathContains', 'jsonSchema'].includes(assertion.type)
           ? [assertions[index].passed] : []);
       const { status, headers: observedHeaders, tls, observedAt } = response;
       observeResponse({
@@ -520,7 +545,8 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
     } catch { /* passive metadata must not alter ordinary execution */ }
   }
   const captures: HttpExecutionSummary['captures'] = [];
-  for (const capture of config.capture ?? []) {
+  // Do not publish possibly invalid captured values or let a missing capture mask a contract assertion FAIL.
+  for (const capture of schemaContracts.length && assertions.some(assertion => !assertion.passed) ? [] : config.capture ?? []) {
     context.assertRuntimeWritable(capture.saveAs, capture.replace, stepIndex);
     const value = captureValue(capture, response.status, durationMs, response.headers, json, text);
     if (typeof value === 'string' && value.length > VariableContext.valueLimit) throw new HttpRequestError('Captured value exceeded the runtime variable size limit.', 'HTTP_CONFIGURATION');

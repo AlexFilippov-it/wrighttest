@@ -1,4 +1,4 @@
-# Private environments (0.6.0 release candidate)
+# Private environments (introduced in v0.6.0)
 
 Default is deny. A private target requires BOTH exact operator network pins and an Owner-approved project/environment grant bounded by the current Security Scope. This is not a global enable-private switch. The operator must supply an isolated, routable network path to the exact target; never attach browser to the application's database/control network. Prepare staging credentials and a read-only database role.
 

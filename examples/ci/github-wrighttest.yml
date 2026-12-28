@@ -39,7 +39,7 @@ jobs:
           node-version: '22'
       - name: Install pinned CLI
         # The package must first be released or provided via your trusted internal registry.
-        run: npm install --global @wrighttest/cli@0.6.0
+        run: npm install --global @wrighttest/cli@0.7.0
       - name: Run saved Suite
         id: wrighttest
         env:

@@ -14,6 +14,8 @@ const token=z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/);
 const stepList=z.array(StepSchema).min(1).max(40);
 const dataCaseIndex=z.number().int().min(0).max(99).optional();
 const browserRequests=z.array(z.strictObject({method:z.enum(['POST','PUT','PATCH','DELETE']),url:z.string().min(1).max(1024)})).max(20).optional();
+const replacementHttpAssertion=z.strictObject({stepIndex:z.number().int().nonnegative().max(999),assertionIndex:z.number().int().nonnegative().max(99),expected:z.union([z.string().max(2000),z.number().finite(),z.boolean()])});
+type HttpAssertionReplacement=z.infer<typeof replacementHttpAssertion>;
 const httpAssertion=z.union([
   z.strictObject({type:z.literal('statusEquals'),expected:z.number().int().min(100).max(599)}),
   z.strictObject({type:z.literal('statusIn'),expected:z.array(z.number().int().min(100).max(599)).min(1).max(20)}),
@@ -28,8 +30,21 @@ const httpAssertion=z.union([
 ]);
 // The compound operation is an authoring DAG, not an arbitrary command list.
 const draftSchedule=z.strictObject({name:z.string().trim().min(1).max(200),cron:z.string().min(1).max(100),timezone:z.string().min(1).max(100)});
-const draftCheck=z.strictObject({key:id,name:z.string().trim().min(1).max(200),url:z.string().max(1024),steps:stepList});
+const draftCheck=z.strictObject({key:id,name:z.string().trim().min(1).max(200),url:z.string().max(1024),steps:stepList,existingCheckId:id.optional()});
 const draftMapping=z.strictObject({sourceKey:id,outputVariable:token,targetKey:id,targetVariable:token,required:z.boolean(),expectedType:z.enum(['string','number','boolean','json','null']).optional()});
+const apiImportLiteral=z.union([z.string().max(2000),z.number().finite(),z.boolean()]);
+const apiImportBusinessAssertion=z.union([
+ z.strictObject({type:z.literal('jsonPathExists'),path:z.string().min(1).max(256)}),
+ z.strictObject({type:z.enum(['jsonPathEquals','jsonPathContains']),path:z.string().min(1).max(256),expected:apiImportLiteral}),
+ z.strictObject({type:z.literal('jsonPathType'),path:z.string().min(1).max(256),expectedType:z.enum(['string','number','boolean','object','array','null'])}),
+ z.strictObject({type:z.literal('jsonArrayLength'),path:z.string().min(1).max(256),expected:z.number().int().nonnegative()}),
+ z.strictObject({type:z.enum(['textContains','textEquals']),expected:z.string().max(2000)})
+]);
+const apiImportCapture=z.strictObject({source:z.literal('jsonPath'),path:z.string().min(1).max(256),saveAs:token});
+const apiImportSelection=z.strictObject({key:id,operationId:id,name:z.string().min(1).max(200),expectedStatus:z.number().int().min(100).max(599),assertSchema:z.boolean(),assertions:z.array(apiImportBusinessAssertion).max(20),captures:z.array(apiImportCapture).max(10)});
+export const importedWorkflowRequestSchema=z.strictObject({kind:z.literal('IMPORT_API_WORKFLOW'),name:z.string().trim().min(1).max(200),previewId:id,version:z.string().regex(/^[a-f0-9]{64}$/),selections:z.array(apiImportSelection).min(1).max(8),existingChecks:z.array(z.strictObject({key:id,checkId:id})).max(4),sqlChecks:z.array(z.strictObject({key:id,name:z.string().trim().min(1).max(200),connectionName:z.string().min(1).max(128),sql:z.string().min(1).max(4000),parameters:z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,80}$/),z.union([z.string().max(1024),z.number(),z.boolean(),z.null()])),assertion:z.union([z.strictObject({type:z.literal('rowCountEquals'),expected:z.string().regex(/^\d{1,8}$/)}),z.strictObject({type:z.literal('rowCountGreaterThan'),expected:z.string().regex(/^\d{1,8}$/)}),z.strictObject({type:z.literal('notEmpty')})])})).max(4),mappings:z.array(draftMapping).max(30)});
+export type ImportedWorkflowRequest=z.infer<typeof importedWorkflowRequestSchema>;
+
 const draftIndex=z.number().int().min(0).max(39);
 const draftPatch=z.strictObject({selector:z.string().min(1).max(256).optional(),value:z.string().max(2000).optional(),expected:z.string().max(2000).optional(),options:z.strictObject({exact:z.boolean().optional(),timeout:z.number().int().min(100).max(30000).optional(),nth:z.number().int().nonnegative().optional()}).optional()});
 export const draftEditSchema=z.discriminatedUnion('kind',[
@@ -46,14 +61,14 @@ export const genericOperationSchema=z.discriminatedUnion('kind',[
  z.strictObject({kind:z.literal('DISCOVERY_EDIT'),authenticated:z.literal(true).optional(),checkId:id,insertAt:draftIndex,steps:stepList}),
  z.strictObject({kind:z.literal('CREATE_DRAFT'),name:z.string().trim().min(1).max(200),url:z.string().max(1024),steps:z.array(StepSchema).max(40)}),
  z.strictObject({kind:z.literal('EDIT_DRAFT'),checkId:id,edits:z.array(draftEditSchema).min(1).max(20)}),
-  z.strictObject({kind:z.literal('CREATE_WORKFLOW'),name:z.string().trim().min(1).max(200),checks:z.array(draftCheck).min(1).max(8),mappings:z.array(draftMapping).max(30),run:z.boolean(),passive:z.boolean(),schedule:draftSchedule.optional(),browserRequests}),
+  z.strictObject({kind:z.literal('CREATE_WORKFLOW'),name:z.string().trim().min(1).max(200),checks:z.array(draftCheck).min(1).max(8),mappings:z.array(draftMapping).max(30),run:z.boolean(),passive:z.boolean(),schedule:draftSchedule.optional(),browserRequests,importSource:z.strictObject({input:importedWorkflowRequestSchema,binding:z.string().regex(/^[a-f0-9]{64}$/)}).optional()}),
   z.strictObject({kind:z.literal('CREATE_SUITE'),name:z.string().trim().min(1).max(200),checkIds:z.array(id).min(1).max(20),mappings:z.array(z.strictObject({sourceCheckId:id,outputVariable:token,targetCheckId:id,targetVariable:token,required:z.boolean(),expectedType:z.enum(['string','number','boolean','json','null']).optional()})).max(30),run:z.boolean(),passive:z.boolean(),browserRequests}),
   z.strictObject({kind:z.literal('CREATE_SCHEDULE'),...draftSchedule.shape,testId:id.optional(),suiteId:id.optional()}),
   z.strictObject({kind:z.literal('CLARIFY'),question:z.string().trim().min(1).max(500)}),
   z.strictObject({kind:z.literal('CREATE_CHECK'),name:z.string().trim().min(1).max(200),url:z.string().max(1024),steps:stepList,run:z.boolean(),passive:z.boolean(),browserRequests}),
-  z.strictObject({kind:z.literal('EDIT_CHECK'),checkId:id,appendSteps:stepList.optional(),name:z.string().trim().min(1).max(200).optional(),httpAssertions:z.array(z.strictObject({stepIndex:z.number().int().nonnegative().max(999),assertions:z.array(httpAssertion).min(1).max(20)})).min(1).max(20).optional(),run:z.boolean(),passive:z.boolean(),browserRequests,dataCaseIndex}),
+  z.strictObject({kind:z.literal('EDIT_CHECK'),checkId:id,appendSteps:stepList.optional(),name:z.string().trim().min(1).max(200).optional(),httpAssertions:z.array(z.strictObject({stepIndex:z.number().int().nonnegative().max(999),assertions:z.array(httpAssertion).min(1).max(20)})).min(1).max(20).optional(),replaceHttpAssertion:replacementHttpAssertion.optional(),run:z.boolean(),passive:z.boolean(),browserRequests,dataCaseIndex}),
   z.strictObject({kind:z.literal('RUN_CHECK'),checkId:id,dataCaseIndex,passive:z.boolean(),browserRequests}),
-  z.strictObject({kind:z.literal('RUN_SUITE'),suiteId:id,passive:z.boolean(),browserRequests}),
+  z.strictObject({kind:z.literal('RUN_SUITE'),suiteId:id,passive:z.boolean(),browserRequests,nativeSideEffects:z.enum(['READ_ONLY','SYNTHETIC_ISOLATED']).optional()}),
   z.strictObject({kind:z.literal('RESCHEDULE'),scheduleId:id,cron:z.string().min(1).max(100),timezone:z.string().min(1).max(100).optional()}),
   z.strictObject({kind:z.literal('HISTORY'),hours:z.number().int().min(1).max(720),status:z.enum(['FAILED','PASSED','ALL']),checkId:id.optional()}),
   z.strictObject({kind:z.literal('COMPARE_RUNS'),runIds:z.tuple([id,id])}),
@@ -78,7 +93,13 @@ const stable=(value:unknown):unknown=>Array.isArray(value)?value.map(stable):val
   ?Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([key,v])=>[key,stable(v)])):value;
 export const genericDigest=(value:unknown)=>createHash('sha256').update(JSON.stringify(stable(value))).digest('hex');
 export const genericEqual=(a:unknown,b:unknown)=>genericDigest(a)===genericDigest(b);
-export const genericModelContract=()=>JSON.stringify(z.toJSONSchema(genericOperationSchema));
+export const genericModelContract=()=>{
+ // Server-only metadata is not part of the model's operation surface.
+ const shape=z.toJSONSchema(genericOperationSchema);
+ const remove=new Set(['nativeSideEffects','importSource','existingCheckId']);
+ const visit=(v:unknown)=>{if(!v||typeof v!=='object')return;if(Array.isArray(v)){v.forEach(visit);return;}const o=v as Record<string,unknown>;if(o.properties&&typeof o.properties==='object'&&!Array.isArray(o.properties)){for(const key of remove)delete (o.properties as Record<string,unknown>)[key];if(Array.isArray(o.required))o.required=o.required.filter(x=>typeof x!=='string'||!remove.has(x));}Object.values(o).forEach(visit);};
+ visit(shape);return JSON.stringify(shape);
+};
 /** Semantics are taken from the ordinary Browser Runner rather than inferred
  * from action names. In particular numeric text and element counts differ. */
 export const genericAssertionSemantics=[
@@ -100,8 +121,10 @@ export function parseGenericModelOutput(raw:z.infer<typeof genericModelSchema>):
   try{
     const source=JSON.parse(raw.operationJson);
     const operation=genericOperationSchema.parse(source);
-    if(operation.kind==='DISCOVER'||operation.kind==='DISCOVERY_EDIT')throw Error();
+    if(operation.kind==='DISCOVER'||operation.kind==='DISCOVERY_EDIT'||operation.kind==='RUN_SUITE'&&operation.nativeSideEffects)throw Error();
+    if(operation.kind==='EDIT_CHECK'&&operation.replaceHttpAssertion&&!replacementOnly(operation))throw Error();
     if(operation.kind==='CREATE_WORKFLOW'){
+      if(operation.importSource||operation.checks.some(c=>c.existingCheckId))throw Error();
       if(new Set(operation.checks.map(c=>c.key)).size!==operation.checks.length||
         new Set(operation.checks.map(c=>c.name)).size!==operation.checks.length||
         operation.checks.reduce((n,c)=>n+c.steps.length,0)>100||(!operation.run&&operation.passive))throw Error();
@@ -232,8 +255,75 @@ export function validateGenericSteps(input:unknown,origins:readonly string[],tim
   }
   return steps;
 }
-export function applyGenericEdit(original:Step[],op:Extract<GenericOperation,{kind:'EDIT_CHECK'}>):Step[]{
+type EditCheckOperation=Extract<GenericOperation,{kind:'EDIT_CHECK'}>;
+const replaceableAssertions=new Set(['statusEquals','responseTimeLessThan','headerEquals','headerContains','jsonPathEquals','jsonPathContains','jsonArrayLength','textContains','textEquals']);
+function replacementOnly(op:EditCheckOperation){
+  return !op.run&&!op.passive&&op.name===undefined&&op.appendSteps===undefined&&op.httpAssertions===undefined&&op.browserRequests===undefined&&op.dataCaseIndex===undefined;
+}
+export function isHttpAssertionReplacementIntent(prompt:string){
+  return /(?:^|\s)(?:измени(?:ть)?|замени(?:ть)?|поменяй|обнови|поправь|change|replace|update|set)(?:\s|$)/iu.test(prompt)
+    && /assertion|ассер[тц]|утверждени|ожидаем|expected|статус|status|json\s*path|\$\.|stepIndex|assertionIndex/iu.test(prompt);
+}
+const replacementLiteral = /(?:^|\s)(?:на(?:\s+(?:значение|число))?|to(?:\s+value)?|expected\s*=)\s*(-?\d+(?:\.\d+)?|true|false|"[^"\r\n]{1,2000}"|'[^'\r\n]{1,2000}'|«[^»\r\n]{1,2000}»)\s*[.!?]?$/iu;
+function typedLiteral(raw:string):string|number|boolean|null {
+  if(raw==='true'||raw==='false')return raw==='true';
+  if(/^[-]?\d+(?:\.\d+)?$/.test(raw)){const n=Number(raw);return Number.isFinite(n)?n:null;}
+  if(/^"[^"\r\n]+"$|^'[^'\r\n]+'$|^«[^»\r\n]+»$/u.test(raw))return raw.slice(1,-1);
+  return null;
+}
+/** Local, narrow authoring command. The new value and target must be explicit in the current request, never taken from failure history. */
+export function explicitHttpAssertionReplacement(prompt:string,original:Step[]):HttpAssertionReplacement|null {
+  if(!safeWorkspaceText(prompt,2000)||!isHttpAssertionReplacementIntent(prompt))return null;
+  // Approval can change a requirement, but a healing request cannot rewrite it.
+  if(/(?:heal(?:ing)?|self[- ]?healing|make.+pass|fix.+pass|почини|починить|самовосстанов|чтобы.+прош[её]л)/iu.test(prompt))return null;
+  const text=prompt.trim().replace(/\s*[,.;]?\s*(?:без запуска|не запускай(?:те)?(?: проверку| тест)?|do not run(?: the check)?|without running)[.!?]?$/iu,'');
+  if(/(?:^|\s)(?:запусти(?:ть)?|выполни(?:ть)?|run|execute|launch)(?:\s|$)/iu.test(text))return null;
+  const tail=replacementLiteral.exec(text);if(!tail||tail.index===undefined)return null;
+  const expected=typedLiteral(tail[1]);if(expected===null||typeof expected==='string'&&!safeWorkspaceText(expected,2000))return null;
+  const targetText=text.slice(0,tail.index);
+  const candidates=original.flatMap((step,stepIndex)=>step.action==='httpRequest'?(step.http?.assertions??[]).flatMap((a,assertionIndex)=>replaceableAssertions.has(a.type)&&'expected'in a&&!Array.isArray(a.expected)?[{stepIndex,assertionIndex,assertion:a}]:[]):[]);
+  const zeroStep=/\bstepIndex\s*[:=]\s*(\d+)\b/iu.exec(targetText),zeroAssertion=/\bassertionIndex\s*[:=]\s*(\d+)\b/iu.exec(targetText);
+  const oneStep=/(?:^|\s)(?:шаг(?:е|а|у)?|step)\s*(\d+)\b/iu.exec(targetText),oneAssertion=/(?:^|\s)(?:assertion|ассер[тц][\p{L}]*|утверждени[\p{L}]*|проверку)\s*(\d+)\b/iu.exec(targetText);
+  if((targetText.match(/\bstepIndex\s*[:=]\s*\d+\b/giu)??[]).length>1||(targetText.match(/\bassertionIndex\s*[:=]\s*\d+\b/giu)??[]).length>1||(targetText.match(/(?:^|\s)(?:шаг(?:е|а|у)?|step)\s*\d+\b/giu)??[]).length>1||(targetText.match(/(?:^|\s)(?:assertion|ассер[тц][\p{L}]*|утверждени[\p{L}]*|проверку)\s*\d+\b/giu)??[]).length>1)return null;
+  const paths=[...targetText.matchAll(/\$(?:\.[A-Za-z_][A-Za-z0-9_-]*|\[\d+\])+/g)].map(m=>m[0]);
+  const old=/(?:^|\s)(?:с|из|from)\s+(-?\d+(?:\.\d+)?|true|false|"[^"\r\n]{1,2000}"|'[^'\r\n]{1,2000}'|«[^»\r\n]{1,2000}»)\s*$/iu.exec(targetText);
+  let matches=candidates;
+  if(zeroStep||zeroAssertion||oneStep||oneAssertion){
+    if(zeroStep&&zeroAssertion&&!oneStep&&!oneAssertion)matches=matches.filter(c=>c.stepIndex===Number(zeroStep[1])&&c.assertionIndex===Number(zeroAssertion[1]));
+    else if(oneStep&&oneAssertion&&!zeroStep&&!zeroAssertion)matches=matches.filter(c=>c.stepIndex===Number(oneStep[1])-1&&c.assertionIndex===Number(oneAssertion[1])-1);
+    else return null;
+  }else if(paths.length===1)matches=matches.filter(c=>'path'in c.assertion&&c.assertion.path===paths[0]);
+  else if(paths.length>1)return null;
+  else if(/(?:statusEquals|\bstatus\b|статус)/iu.test(targetText))matches=matches.filter(c=>c.assertion.type==='statusEquals');
+  else {
+      if(old){const prior=typedLiteral(old[1]);matches=matches.filter(c=>'expected'in c.assertion&&c.assertion.expected===prior);}
+      else matches=matches.filter(c=>'path'in c.assertion&&typeof c.assertion.path==='string'&&c.assertion.path.split('.').at(-1)?.match(/^[A-Za-z_][A-Za-z0-9_]*$/)&&new RegExp(`(?:^|[^A-Za-z0-9_])${c.assertion.path.split('.').at(-1)}(?:$|[^A-Za-z0-9_])`,'i').test(targetText));
+  }
+  if(matches.length!==1||paths.length>1)return null;
+  const target=matches[0];
+  if(!('expected'in target.assertion)||target.assertion.expected===expected)return null;
+  if(paths.length===1&&(!('path'in target.assertion)||target.assertion.path!==paths[0]))return null;
+  if(!paths.length&&/(?:statusEquals|\bstatus\b|статус)/iu.test(targetText)&&target.assertion.type!=='statusEquals')return null;
+  if(old&&target.assertion.expected!==typedLiteral(old[1]))return null;
+  const targetLabel='path'in target.assertion?target.assertion.path:'name'in target.assertion?target.assertion.name:'';
+  if(/password|passwd|secret|token|authorization|cookie|credential|api[-_]?key/i.test(targetLabel)&&!(typeof expected==='string'&&/^\{\{[A-Z][A-Z0-9_]*\}\}$/.test(expected)))return null;
+  // The replacement cannot change the assertion type, path/name, or any other requirement.
+  const proposed:Step=structuredClone(original[target.stepIndex]);
+  proposed.http!.assertions![target.assertionIndex]={...target.assertion,expected} as NonNullable<NonNullable<Step['http']>['assertions']>[number];
+  if(!StepSchema.safeParse(proposed).success)return null;
+  return {stepIndex:target.stepIndex,assertionIndex:target.assertionIndex,expected};
+}
+
+export function applyGenericEdit(original:Step[],op:EditCheckOperation,requestText=''):Step[]{
   const copy=structuredClone(original);
+  if(op.replaceHttpAssertion){
+    if(!replacementOnly(op))throw new WorkspaceError(400,'INVALID_RESPONSE');
+    const verified=explicitHttpAssertionReplacement(requestText,original);
+    if(!verified||!genericEqual(verified,op.replaceHttpAssertion))throw new WorkspaceError(400,'INVALID_RESPONSE');
+    const target=copy[verified.stepIndex].http!.assertions![verified.assertionIndex];
+    copy[verified.stepIndex].http!.assertions![verified.assertionIndex]={...target,expected:verified.expected} as NonNullable<NonNullable<Step['http']>['assertions']>[number];
+    return copy;
+  }
   const seen=new Set<number>();
   for(const change of op.httpAssertions??[]){
     const step=copy[change.stepIndex];

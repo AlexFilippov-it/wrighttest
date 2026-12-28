@@ -21,7 +21,7 @@ export const GENERIC_OPERATION_KINDS = ['DISCOVER','DISCOVERY_EDIT','CREATE_DRAF
 export type GenericWorkspaceOperationKind = typeof GENERIC_OPERATION_KINDS[number];
 export type GenericWorkspaceOperation = {
   kind: GenericWorkspaceOperationKind;
-  checkId?: string; suiteId?: string; scheduleId?: string; name?: string; url?: string; steps?: Step[]; appendSteps?: Step[]; httpAssertions?: { stepIndex: number; assertions: Record<string, unknown>[] }[]; run?: boolean; passive?: boolean;
+  checkId?: string; suiteId?: string; scheduleId?: string; name?: string; url?: string; steps?: Step[]; appendSteps?: Step[]; httpAssertions?: { stepIndex: number; assertions: Record<string, unknown>[] }[]; replaceHttpAssertion?: { stepIndex: number; assertionIndex: number; expected: string | number | boolean }; run?: boolean; passive?: boolean;
   dataCaseIndex?: number; cron?: string; timezone?: string; variableName?: string; runIds?: string[]; hours?: number; checkName?: string;
   status?: 'FAILED' | 'PASSED' | 'ALL'; endpointIds?: string[]; ruleIds?: string[];
   checks?: { key: string; name: string; url: string; steps: Step[] }[];

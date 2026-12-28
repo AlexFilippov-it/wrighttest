@@ -20,8 +20,9 @@ import type { Step } from '../types/step';
 import { collectLocatorRepairObservation, type LocatorRepairObservation } from '../services/ai-workspace-locator-observation';
 import {collectSmartHealingBaseline,collectSmartHealingObservation,healingAnchors,healingPrefixSafe,healingClickSafe,type SmartHealingBaseline,type SmartHealingObservation} from '../services/smart-healing';
 import {discoveryReadOnlyRequest} from '../services/smart-discovery-policy';
-import { getSecurityCollectionScope } from '../services/security-observations';
+import { getSecurityCollectionScope, isCurrentScope } from '../services/security-observations';
 import { exactOrigin } from '../services/security-scope';
+import { browserObservationOrigins, createBrowserObservationCollector, persistBrowserObservations, expireBrowserObservations } from '../services/browser-api-observations';
 import { resolveBrowserUrl } from '../utils/runtime-url';
 import { resolveLocator } from '../utils/locator';
 import {parseSmartLocator, isSmartLocator, smartLocatorTargetSafe } from '../utils/smart-locator';
@@ -316,6 +317,7 @@ async function runTest(job: Job<TestJobData>) {
   let usesSavedAuthentication = false;
   let passiveCollector: Awaited<ReturnType<typeof createPassiveSecurityCollector>> = undefined;
   let passiveResponseListener: ((response: import('playwright').Response) => void) | undefined;
+  let browserObservations: ReturnType<typeof createBrowserObservationCollector> | undefined;
   const databaseSessions = new Map<string, { session: SqlSession; name: string; accessMode: 'READ_ONLY' | 'READ_WRITE' }>();
 
   console.log('[Worker] Starting test run '+testRunId);
@@ -516,6 +518,21 @@ async function runTest(job: Job<TestJobData>) {
         } catch { /* never affect browser actions */ }
       };
       context.on('response', passiveResponseListener);
+    }
+    if (!isAuthRefresh && runSnapshot.runMode === 'NORMAL') {
+      // Only authored Check origins and the already-approved isolation origins are eligible.
+      // No new scope, network request, body or credential collection is introduced.
+      const authored=[test.url,...steps.flatMap(step=>step.action==='goto'&&typeof step.value==='string'&&!step.secret?[step.value]:[])];
+      let origins;
+      if(generic)origins=browserObservationOrigins(generic.browserOrigins,generic.browserIsolation?.dependencyOrigins??[]);
+      else{
+        const known=[...browserObservationOrigins(authored).primary];
+        const primary=known.slice(0,1);
+        const scope=known.length>1&&runSnapshot.environmentId?await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId}}}).catch(()=>null):null;
+        const secondary=scope&&isCurrentScope(scope)?known.slice(1).filter(origin=>scope.origins.includes(origin)):[];
+        origins=browserObservationOrigins(primary,[],secondary);
+      }
+      if(origins.primary.size)browserObservations=createBrowserObservationCollector(context,origins,()=>currentStep,Boolean(isolatedRuntime));
     }
     const page = await context.newPage();
 
@@ -909,6 +926,11 @@ async function runTest(job: Job<TestJobData>) {
     if(genericDeadline)clearTimeout(genericDeadline);
     try { if (context && passiveResponseListener) context.off('response', passiveResponseListener); } catch { /* passive listener cleanup */ }
     await passiveCollector?.finish().catch(() => undefined);
+    if(browserObservations){
+      const observed=await browserObservations.finish(Boolean(runError)).catch(()=>undefined);
+      if(observed)await persistBrowserObservations(testRunId,observed).catch(()=>undefined);
+    }
+
     await Promise.all([...databaseSessions.values()].map(({ session }) => session.close().catch(() => {
       console.warn('[Worker] Failed to close a database session after the run.');
     })));
@@ -1021,8 +1043,10 @@ export async function startTestWorker() {
 
   await ensureDirectories();
   await recoverSuiteRuns();
+  await expireBrowserObservations().catch(()=>undefined);
   suiteRunCleanupTimer = setInterval(() => {
     void expireSuiteHandoffs().catch((error) => console.error('[Worker] Could not expire suite handoff values:', error));
+    void expireBrowserObservations().catch(()=>undefined);
   }, 10 * 60 * 1000);
   suiteRunCleanupTimer.unref();
 

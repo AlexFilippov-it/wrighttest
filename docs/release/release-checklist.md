@@ -1,6 +1,6 @@
 # Release Checklist
 
-Current candidate: **v0.6.0 — local, unpublished**. Refer to [the v0.6.0 acceptance report](v0.6.0/acceptance.md) for measured local results and pending hosted GitHub/GitLab/native release gates, deferred to the consolidated pre-publication acceptance. No external push/publication performed for this candidate.
+Current candidate: **v0.7.0 — local, acceptance pending, unpublished**. Refer to [v0.7.0 release notes](v0.7.0/release-notes.md) for the ten mandatory local scenarios and limits. [v0.6.0 acceptance](v0.6.0/acceptance.md) preserves the prior measured baseline. Hosted GitHub/GitLab/native release gates remain deferred to the consolidated pre-publication acceptance. No external push/publication for these candidates.
 
 ## Historical v0.4.0 checklist
 

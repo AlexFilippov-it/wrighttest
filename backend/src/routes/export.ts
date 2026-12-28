@@ -39,6 +39,10 @@ function hasDatabaseSteps(steps: unknown): boolean {
   );
 }
 
+function hasJsonSchemaSteps(steps: unknown): boolean {
+  return Array.isArray(steps) && (steps as Step[]).some(step => Array.isArray(step?.http?.assertions) && step.http.assertions.some(assertion => assertion?.type === 'jsonSchema'));
+}
+
 export async function exportRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { id: string }; Querystring: { envId?: string; useEnvVars?: string } }>(
     '/tests/:id/export',
@@ -55,6 +59,10 @@ export async function exportRoutes(fastify: FastifyInstance) {
         await requireProjectRole(test.projectId, userId, ['OWNER', 'EDITOR']);
       } catch (error) {
         return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
+      }
+
+      if (hasJsonSchemaSteps(test.steps)) {
+        return reply.status(409).send({ error: 'Standalone Playwright exports do not support native JSON Schema assertions; use WrightTest CLI.' });
       }
 
       if (hasDatabaseSteps(test.steps)) {
@@ -113,6 +121,10 @@ export async function exportRoutes(fastify: FastifyInstance) {
       await requireProjectRole(test.projectId, userId, ['OWNER', 'EDITOR']);
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
+    }
+
+    if (hasJsonSchemaSteps(test.steps)) {
+      return reply.status(409).send({ error: 'Standalone Playwright exports do not support native JSON Schema assertions; use WrightTest CLI.' });
     }
 
     if (hasDatabaseSteps(test.steps)) {

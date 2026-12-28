@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0 — local candidate
+
+Changes in the local candidate (consolidated acceptance recorded separately):
+
+- Added bounded cURL, Postman v2.1 and OpenAPI 3.0/3.1 import with reviewable native HTTP Check drafts.
+- Added native JSON Schema response assertion; separate HTTP status and business validation; safe failure diagnostics and existing CI verdict/report handling.
+- Added passive metadata-only Browser API observations and selected-observation drafts without request replay.
+- Integration with native Check/Suite, AI Workspace, typed captures, SQL, Security and CI/CD. No autonomous write/replay or external hosted CI in this local stage.
+
+See [release notes](docs/release/v0.7.0/release-notes.md) for verified scope and limitations; the feature list is not a substitute for measured acceptance.
+
 ## 0.6.0 — unreleased candidate
 
 - Added revision-bound native CI execution API, idempotency, scoped credentials, cancellation and safe queue recovery.

@@ -1,0 +1,29 @@
+# Browser → API: draft a Check from observed traffic
+
+The v0.7.0 candidate uses the existing normal Browser runner events and a bounded retained observation projection. Runtime coverage is intentionally limited; measured acceptance is recorded separately.
+
+A normal authorized Browser Check may perform XHR/fetch requests. The intended Browser → API workflow projects a bounded, metadata-only view of **the calls actually observed during that specific run**. It is not a HAR recorder, scanner, second browser proxy or complete network inventory.
+
+## Workflow
+
+1. Run a normal existing Browser Check against its authorized Environment. Do not add artificial requests merely to fill the observation table. A synthetic example opens the product list and verifies the price; the application sends a GET to its own products endpoint as part of the ordinary interaction.
+2. Open the completed run's details and inspect **Network / API observations**. Filter by method/origin/path or observed status, review repeat counts, source step, request kind, duration and retention. Only a verified human project session can read these observations; Owners/Editors with an Environment can prepare draft(s). Distinguish the method, safe origin/path or endpoint template, observed status and source run. If capture is unavailable, partial or lacks safe fields, retain that status instead of guessing an endpoint.
+3. Select an actually observed GET and choose **Create API Check draft**. The resulting Import API Tests preview still requires the explicit expected result and separate creation: Supply the required query/body variable references before creating the native Check. Unresolved path segments or unsupported query names block draft conversion. The observed HTTP status is evidence from the source run, not the expected status to silently accept.
+4. Review the intended expected status, schema and business assertions; separately save/approve and execute the native HTTP Check against an allowed target.
+5. Use existing typed captures and sequential Suite handoff when combining Browser, API and SQL. Read-only saved execution does not require another model call.
+
+If the original Browser Check performed an approved synthetic POST, observing that POST or preparing a draft is **not** authorization to replay it. Creating a draft must not submit another order. A later write-bearing run needs explicit approved exact synthetic operation and target; never automatically schedule or blindly retry uncertain mutations.
+
+## Data minimization and policy limits
+
+The projection retains a stable normalized endpoint identifier, approved origin, normalized path, method, XHR/fetch kind, primary/dependency classification, source step/run, timestamp, duration, observed HTTP status, allowlisted request/response media types and flags indicating whether a query/body is needed. It retains up to 100 observations and 64 KiB of serialized metadata per normal Run, for 14 days; expiry or unavailable data yields an explicit unavailable state. There is no raw HAR, headers values/Authorization, cookies, POST data, full query values, response bodies, saved authentication state, private DOM or trace in the new projection or AI/export context.
+
+Known telemetry/static resource patterns and off-scope origins are excluded. Protected runtime capture is marked partial; interrupted, failed, excluded or missing events may also yield partial coverage. A normal retained complete projection still does not promise that every application request was observable. The UI distinguishes **Observations available**, **Partial coverage**, and **No retained observations for this Run**.
+
+## Draft eligibility
+
+At most 20 distinct retained observation IDs may be selected in a completed normal Run with a bound Environment. The narrower draft conversion supports eligible primary-origin GET and POST observations; read-only dependencies, non-supported methods, unresolved normalized path segments, unknown/hostile query names or query overflow, absent response, unknown/non-supported POST content type and potentially mutating GET paths such as login/logout/auth remain explicit blockers rather than guessed requests. An eligible query-bearing observation supports at most 16 exact allowlisted names, preserving repeated-key ordering with distinct variable references; no original values are retained. For example, `q` can map to `{{OBS_Q}}` and a credential-like `access_token` to secret `{{OBS_ACCESS_TOKEN}}`. An otherwise eligible POST with a supported media type deliberately has a missing-body secret variable/reference instead of reusing any recorded body; it still needs explicit expected status and safe data before it can become a runnable Check. Expired observation records are deleted on worker startup/periodically, and are removed with their parent Run.
+
+Cross-project reads and unapproved origins remain blocked under existing RBAC/Security Scope/private-target rules. Static assets and analytics are not API endpoint requirements. Browser runtime limitations (service workers/websocket/third-party requests or an isolated protected runtime that does not provide particular events) can make coverage partial or unavailable. The release does not promise complete traffic discovery. Passive Security continues using its own safe observations and rules, without extra requests. The exact-run passive analysis action permits an Owner/Editor to select observation IDs and rule categories, then links only matching existing Security observations from the same Run, Check, project and Environment under the current scope. It deduplicates endpoints and reports PASS/FAIL/NOT_TESTED/N/A counts; it does not borrow contradictory evidence from a newer run or replay requests.
+
+References: [Playwright network events](https://playwright.dev/docs/network), [API import](api-import.md), [Security Analysis](security-analysis.md), [CI/CLI](ci-execution.md).

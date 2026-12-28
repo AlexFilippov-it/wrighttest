@@ -25,6 +25,7 @@ export type ProjectNavigationItem = {
 export const projectMainNavigation: ProjectNavigationItem[] = [
   { key: 'overview', icon: <DashboardOutlined /> },
   { key: 'checks', icon: <CheckSquareOutlined /> },
+  { key: 'api-import', icon: <CodeOutlined /> },
   { key: 'shared-blocks', icon: <BlockOutlined /> },
   { key: 'suites', icon: <UnorderedListOutlined /> },
   { key: 'runs', icon: <PlayCircleOutlined /> },

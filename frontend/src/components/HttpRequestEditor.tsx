@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Input, InputNumber, Select, Space, Tabs, Tag, Typography } from 'antd';
 import CodeMirror from '@uiw/react-codemirror';
@@ -9,6 +10,29 @@ import VariableAutocompleteInput from './VariableAutocompleteInput';
 
 const { Text } = Typography;
 type HttpConfig = NonNullable<Step['http']>;
+
+function jsonObject(text: string): Record<string, unknown> | undefined {
+  try { const value = JSON.parse(text); return value && typeof value === 'object' && !Array.isArray(value) ? value : undefined; }
+  catch { return undefined; }
+}
+function SchemaDefinitionEditor({ value, readOnly, onChange }: { value: unknown; readOnly: boolean; onChange: (value: unknown) => void }) {
+  const { t } = useTranslation();
+  const encoded = typeof value === 'string' ? value : JSON.stringify(value ?? {}, null, 2);
+  const [text, setText] = useState(encoded);
+  // Preserve the user's unformatted working input, but refresh if a different imported contract is selected.
+  useEffect(() => {
+    setText(current => { const object = jsonObject(current); return current === encoded || (object && JSON.stringify(object, null, 2) === encoded) ? current : encoded; });
+  }, [encoded]);
+  const valid = jsonObject(text);
+  return <div style={{ display: 'grid', gap: 6, gridColumn: '1 / -1', minWidth: 0 }}>
+    <CodeMirror value={text} extensions={[json(), EditorView.lineWrapping]} editable={!readOnly}
+      aria-label={t('http.schemaDefinition')} minHeight="140px" maxHeight="320px" style={{ fontSize: 13 }}
+      basicSetup={{ foldGutter: false, highlightActiveLine: false, autocompletion: false }}
+      onChange={(next) => { setText(next); onChange(jsonObject(next) ?? next); }} />
+    <Text type={valid ? 'secondary' : 'danger'}>{valid ? t('http.schemaValidJson') : t('http.schemaInvalidJson')}</Text>
+    <Text type="secondary">{t('http.schemaHelp')}</Text>
+  </div>;
+}
 
 export default function HttpRequestEditor({ step, variableNames, readOnly, onChange }: {
   step: Step;
@@ -62,9 +86,9 @@ export default function HttpRequestEditor({ step, variableNames, readOnly, onCha
         const expectedValue = assertion.expected;
         const updateAssertion = (patch: Record<string, unknown>) => update({ assertions: assertionRows.map((item, itemIndex) => index === itemIndex ? { ...item, ...patch } : item) });
         return <div key={index} className="wt-http-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 1fr) minmax(100px, 1fr) minmax(100px, 1fr) auto', gap: 8 }}>
-        <Select value={type} disabled={readOnly} options={['statusEquals', 'statusIn', 'responseTimeLessThan', 'headerExists', 'headerEquals', 'headerContains', 'jsonPathExists', 'jsonPathEquals', 'jsonPathContains', 'jsonPathType', 'jsonArrayLength', 'textContains', 'textEquals'].map((item) => ({ value: item, label: t(`http.assertion.${item}`) }))} onChange={(nextType) => updateAssertion({ type: nextType, expected: nextType === 'statusEquals' ? 200 : nextType === 'statusIn' ? [200] : nextType === 'responseTimeLessThan' ? 1000 : nextType === 'jsonArrayLength' ? 0 : nextType === 'headerExists' || nextType === 'jsonPathExists' || nextType === 'jsonPathType' ? undefined : '', expectedType: nextType === 'jsonPathType' ? 'string' : undefined })} />
+        <Select value={type} disabled={readOnly} options={['statusEquals', 'statusIn', 'responseTimeLessThan', 'headerExists', 'headerEquals', 'headerContains', 'jsonPathExists', 'jsonPathEquals', 'jsonPathContains', 'jsonPathType', 'jsonArrayLength', 'jsonSchema', 'textContains', 'textEquals'].map((item) => ({ value: item, label: t(`http.assertion.${item}`) }))} onChange={(nextType) => update({ assertions: assertionRows.map((item, rowIndex) => rowIndex !== index ? item : nextType === 'jsonSchema' ? { type: nextType, dialect: 'draft-07', schema: { type: 'object' } } : { type: nextType, ...(nextType.startsWith('header') ? { name: '' } : nextType.startsWith('jsonPath') || nextType === 'jsonArrayLength' ? { path: '' } : {}), expected: nextType === 'statusEquals' ? 200 : nextType === 'statusIn' ? [200] : nextType === 'responseTimeLessThan' ? 1000 : nextType === 'jsonArrayLength' ? 0 : nextType === 'headerExists' || nextType === 'jsonPathExists' || nextType === 'jsonPathType' ? undefined : '', expectedType: nextType === 'jsonPathType' ? 'string' : undefined }) })} />
           {needsTarget && <Input aria-label={t('http.pathOrHeader')} value={String(assertion.name ?? assertion.path ?? '')} placeholder={t('http.pathOrHeader')} disabled={readOnly} onChange={(event) => updateAssertion(type.startsWith('header') ? { name: event.target.value } : { path: event.target.value })} />}
-          {type === 'jsonPathType' ? <Select aria-label={t('http.expectedType')} value={assertion.expectedType as string | undefined} disabled={readOnly} placeholder={t('http.expectedType')} options={['string', 'number', 'boolean', 'object', 'array', 'null'].map((value) => ({ value, label: value }))} onChange={(expectedType) => updateAssertion({ expectedType })} /> : <Input aria-label={t('http.expected')} value={Array.isArray(expectedValue) ? expectedValue.join(',') : String(expectedValue ?? '')} placeholder={type === 'statusIn' ? t('http.statusList') : t('http.expected')} disabled={readOnly || type === 'headerExists' || type === 'jsonPathExists'} onChange={(event) => {
+          {type === 'jsonSchema' ? <Select aria-label={t('http.schemaDialect')} value={assertion.dialect ?? 'draft-07'} disabled={readOnly} options={[{ value: 'draft-07', label: t('http.schemaDraft07') }, { value: '2020-12', label: t('http.schemaDraft2020') }]} onChange={(dialect) => updateAssertion({ dialect })} /> : type === 'jsonPathType' ? <Select aria-label={t('http.expectedType')} value={assertion.expectedType as string | undefined} disabled={readOnly} placeholder={t('http.expectedType')} options={['string', 'number', 'boolean', 'object', 'array', 'null'].map((value) => ({ value, label: value }))} onChange={(expectedType) => updateAssertion({ expectedType })} /> : <Input aria-label={t('http.expected')} value={Array.isArray(expectedValue) ? expectedValue.join(',') : String(expectedValue ?? '')} placeholder={type === 'statusIn' ? t('http.statusList') : t('http.expected')} disabled={readOnly || type === 'headerExists' || type === 'jsonPathExists'} onChange={(event) => {
             let value: unknown = event.target.value;
             if (['statusEquals', 'responseTimeLessThan', 'jsonArrayLength'].includes(type)) value = event.target.value === '' ? undefined : Number(event.target.value);
             if (type === 'statusIn') value = event.target.value.split(',').map((item) => Number(item.trim())).filter(Number.isInteger);
@@ -74,6 +98,7 @@ export default function HttpRequestEditor({ step, variableNames, readOnly, onCha
             updateAssertion({ expected: value });
           }} />}
           <Button type="text" danger icon={<DeleteOutlined />} aria-label={t('http.removeRow')} disabled={readOnly} onClick={() => update({ assertions: assertionRows.filter((_, itemIndex) => index !== itemIndex) })} />
+          {type === 'jsonSchema' && <SchemaDefinitionEditor value={assertion.schema} readOnly={readOnly} onChange={(schema) => updateAssertion({ schema })} />}
         </div>;
       })}<Button type="dashed" icon={<PlusOutlined />} disabled={readOnly} onClick={() => update({ assertions: [...assertionRows, { type: 'statusEquals', expected: 200 }] })}>{t('http.addAssertion')}</Button></div> },
       { key: 'capture', label: t('http.capture'), children: <div style={{ display: 'grid', gap: 8 }}>{captureRows.map((capture, index) => <div key={index} className="wt-http-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(130px, 1fr) minmax(100px, 1fr) minmax(120px, 1fr) auto auto', gap: 8 }}><Select value={capture.source} disabled={readOnly} options={['jsonPath', 'responseHeader', 'status', 'responseTime', 'textBody'].map((source) => ({ value: source, label: t(`http.captureSource.${source}`) }))} onChange={(source) => update({ capture: captureRows.map((item, itemIndex) => index === itemIndex ? { ...item, source: source as NonNullable<HttpConfig['capture']>[number]['source'] } : item) })} /><Input placeholder={t('http.pathOrHeader')} value={capture.path ?? capture.headerName ?? ''} disabled={readOnly || !['jsonPath', 'responseHeader'].includes(capture.source)} onChange={(event) => update({ capture: captureRows.map((item, itemIndex) => index === itemIndex ? { ...item, ...(capture.source === 'jsonPath' ? { path: event.target.value } : { headerName: event.target.value }) } : item) })} /><Input placeholder={t('http.variableName')} value={capture.saveAs} disabled={readOnly} onChange={(event) => update({ capture: captureRows.map((item, itemIndex) => index === itemIndex ? { ...item, saveAs: event.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '') } : item) })} /><Checkbox checked={Boolean(capture.secret)} disabled={readOnly} onChange={(event) => update({ capture: captureRows.map((item, itemIndex) => index === itemIndex ? { ...item, secret: event.target.checked } : item) })}>{t('http.secret')}</Checkbox><Button type="text" danger icon={<DeleteOutlined />} aria-label={t('http.removeRow')} disabled={readOnly} onClick={() => update({ capture: captureRows.filter((_, itemIndex) => index !== itemIndex) })} /></div>)}<Button type="dashed" icon={<PlusOutlined />} disabled={readOnly} onClick={() => update({ capture: [...captureRows, { source: 'jsonPath', path: '$.id', saveAs: 'RESPONSE_VALUE', secret: false }] })}>{t('http.addCapture')}</Button></div> }

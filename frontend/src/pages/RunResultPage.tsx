@@ -26,6 +26,7 @@ import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import RunStatusBadge from '../components/RunStatusBadge';
 import RunReportButtons from '../components/RunReportButtons';
+import BrowserApiObservations from '../components/BrowserApiObservations';
 import RunStepResultCard from '../components/RunStepResultCard';
 import StatusBadge from '../design-system/StatusBadge';
 import '../components/database-testing.css';
@@ -442,6 +443,8 @@ export default function RunResultPage() {
               </div>
             </Card>
           </Col>
+
+          {run&&!isActive&&run.test?.project&&<Col span={24}><BrowserApiObservations runId={run.id} projectId={run.test.project.id}/></Col>}
 
           {hasQuarantinedArtifacts && (
             <Col span={24}>

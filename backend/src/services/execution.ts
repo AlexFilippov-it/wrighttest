@@ -126,15 +126,11 @@ function sameScope(scope:ScopeInput,input:z.infer<typeof triggerSchema>){
 function currentToken(row:ApiToken|null, identity:Verified){
   if(!row||row.profile!=='CI_EXECUTION'||row.userId!==identity.actorId||row.revokedAt||!row.expiresAt||row.expiresAt<=new Date()||!genericEqual(row.ciScope,identity.scope))throw deny();
 }
-export async function triggerExecution(identity:Verified,input:z.infer<typeof triggerSchema>,scheduleId?:string){
-  if(!sameScope(identity.scope,input))throw deny();
-  const key=hash(input.idempotencyKey),payloadHash=genericDigest({...input,idempotencyKey:undefined,scheduleId});
-  const getExisting=()=>prisma.executionInvocation.findUnique({where:{tokenId_idempotencyKey:{tokenId:identity.tokenId,idempotencyKey:key}}});
-  const replay=async()=>{const row=await getExisting();if(!row)return null;if(row.payloadHash!==payloadHash)throw new ExecutionError(409,'IDEMPOTENCY_CONFLICT');return row.id;};
-  const existing=await replay();if(existing)return {id:existing,replayed:true};
-  let created;
-  try {
-    created = await prisma.$transaction(async tx=>{
+/** Common transactional invocation creation used by API/CI, scheduler and
+ * the explicitly approved Workspace native Suite. No queue/network before commit. */
+export async function createScopedExecutionRows(tx:Prisma.TransactionClient,identity:Verified,input:z.infer<typeof triggerSchema>,scheduleId?:string,workspaceTaskRef?:string){
+ if(!sameScope(identity.scope,input)||workspaceTaskRef&&input.kind!=='suite')throw deny();
+ const key=hash(input.idempotencyKey),payloadHash=genericDigest({...input,idempotencyKey:undefined,scheduleId});
       // Serialize all runs for the same approved Environment and target, not
       // simply a bearer token. A failed write outcome must not be replayed.
       await tx.$queryRaw`SELECT id FROM "Environment" WHERE id=${input.environmentId} FOR UPDATE`;
@@ -152,15 +148,31 @@ export async function triggerExecution(identity:Verified,input:z.infer<typeof tr
         const nativeActive=input.kind==='suite'?await tx.suiteRun.count({where:{suiteId:input.targetId,projectId:input.projectId,environmentId:input.environmentId,status:{in:['PENDING','RUNNING']}}}):await tx.testRun.count({where:{testId:input.targetId,environmentId:input.environmentId,status:{in:['PENDING','RUNNING']}}});
         if(active?.blocked||nativeActive)throw new ExecutionError(409,'ACTIVE_OR_UNCERTAIN_EXECUTION');
       }
-      const inv=await tx.executionInvocation.create({data:{tokenId:identity.tokenId,actorId:identity.actorId,projectId:input.projectId,environmentId:input.environmentId,kind:input.kind,targetId:input.targetId,idempotencyKey:key,payloadHash,binding:bound.binding,scopeRevision:cfg.revision,metadata:(scheduleId?{source:"SCHEDULE",scheduleId}:input.metadata) as Prisma.InputJsonValue}});
-      await tx.executionAudit.create({data:{projectId:input.projectId,actorId:identity.actorId,action:scheduleId?'SCHEDULE_TRIGGER':'CI_TRIGGER',targetId:inv.id}});
+      const inv=await tx.executionInvocation.create({data:{tokenId:identity.tokenId,actorId:identity.actorId,projectId:input.projectId,environmentId:input.environmentId,kind:input.kind,targetId:input.targetId,idempotencyKey:key,payloadHash,binding:bound.binding,scopeRevision:cfg.revision,metadata:(scheduleId?{source:"SCHEDULE",scheduleId}:workspaceTaskRef?{source:'WORKSPACE',workspaceTaskRef}:input.metadata) as Prisma.InputJsonValue}});
+      await tx.executionAudit.create({data:{projectId:input.projectId,actorId:identity.actorId,action:scheduleId?'SCHEDULE_TRIGGER':workspaceTaskRef?'WORKSPACE_TRIGGER':'CI_TRIGGER',targetId:inv.id}});
       if(input.kind==='suite'){
         const suite=bound.suite?.row;if(!suite)throw deny();
-        return {id:inv.id,suite:await createSuiteRunRows(tx,suite,{environmentId:input.environmentId,triggeredBy:identity.actorId,executionInvocationId:inv.id,scheduleId,source:scheduleId?'SCHEDULE':'CI'}),check:null};
+        const created=await createSuiteRunRows(tx,suite,{environmentId:input.environmentId,triggeredBy:identity.actorId,executionInvocationId:inv.id,scheduleId,source:scheduleId?'SCHEDULE':workspaceTaskRef?'WORKSPACE':'CI'});
+        if(workspaceTaskRef){
+          await tx.suiteRun.update({where:{id:created.suiteRun.id},data:{workspaceTaskRef}});
+          await tx.testRun.updateMany({where:{suiteRunId:created.suiteRun.id},data:{workspaceTaskRef}});
+        }
+        return {id:inv.id,suite:created,check:null};
       }
       const check=bound.checks[0].check;if(!check)throw deny();
-      const run=await createNativeCheckRunRows(tx,check,{environmentId:input.environmentId,dataCaseIndex:input.dataCaseIndex,executionInvocationId:inv.id,scheduleId,source:scheduleId?'SCHEDULE':'CI'});
+      const run=await createNativeCheckRunRows(tx,check,{environmentId:input.environmentId,dataCaseIndex:input.dataCaseIndex,executionInvocationId:inv.id,scheduleId,source:scheduleId?'SCHEDULE':workspaceTaskRef?'WORKSPACE':'CI'});
       return {id:inv.id,suite:null,check:run};
+}
+export async function triggerExecution(identity:Verified,input:z.infer<typeof triggerSchema>,scheduleId?:string){
+  if(!sameScope(identity.scope,input))throw deny();
+  const key=hash(input.idempotencyKey),payloadHash=genericDigest({...input,idempotencyKey:undefined,scheduleId});
+  const getExisting=()=>prisma.executionInvocation.findUnique({where:{tokenId_idempotencyKey:{tokenId:identity.tokenId,idempotencyKey:key}}});
+  const replay=async()=>{const row=await getExisting();if(!row)return null;if(row.payloadHash!==payloadHash)throw new ExecutionError(409,'IDEMPOTENCY_CONFLICT');return row.id;};
+  const existing=await replay();if(existing)return {id:existing,replayed:true};
+  let created;
+  try {
+    created = await prisma.$transaction(async tx=>{
+      return createScopedExecutionRows(tx,identity,input,scheduleId);
     },{isolationLevel:'Serializable',timeout:15000});
   }catch(e){
     // Concurrent retries either use the committed identical invocation or
@@ -192,6 +204,14 @@ export async function assertExecutionGuard(run:TestRun,steps:unknown):Promise<Ge
   if(!invocationId)throw deny();
   const inv=await prisma.executionInvocation.findUnique({where:{id:invocationId}});
   if(!inv||inv.cancelledAt||run.environmentId!==inv.environmentId||run.runMode!=='NORMAL')throw deny();
+  const metadata=inv.metadata as {source?:string;workspaceTaskRef?:string}|null;
+  let workspaceDeadline=Infinity;
+  if(metadata?.source==='WORKSPACE'){
+    const task=metadata.workspaceTaskRef?await prisma.aiWorkspaceTask.findUnique({where:{id:metadata.workspaceTaskRef},select:{status:true,suiteRunId:true,actorId:true,deadlineAt:true}}):null;
+    if(!task||task.status!=='WAITING_RUN'||task.suiteRunId!==run.suiteRunId||task.actorId!==inv.actorId||task.deadlineAt<=new Date())throw deny();
+    workspaceDeadline=task.deadlineAt.getTime();
+  }
+
   const token=await prisma.apiToken.findUnique({where:{id:inv.tokenId}});
   const parsed=savedScopeSchema.safeParse(token?.ciScope);
   if(!parsed.success)throw deny();
@@ -207,7 +227,7 @@ export async function assertExecutionGuard(run:TestRun,steps:unknown):Promise<Ge
   const selected=bound.checks[parent?run.suiteOrder??-1:0];
   if(!selected||selected.check?.id!==run.testId||!genericEqual(steps,selected.expanded.steps))throw stale();
   const isolation=selected.browserIsolation;
-  const deadlineAt=new Date(Math.min(token!.expiresAt!.getTime(),cfg.expiresAt?.getTime()??0,inv.createdAt.getTime()+Math.min(cfg.runTimeoutMs*(bound.checks.length+1),900000),run.startedAt.getTime()+Math.min(cfg.runTimeoutMs,isolation?.runTimeoutMs??Infinity),isolation?Date.parse(isolation.expiresAt):Infinity));
+  const deadlineAt=new Date(Math.min(workspaceDeadline,token!.expiresAt!.getTime(),cfg.expiresAt?.getTime()??0,inv.createdAt.getTime()+Math.min(cfg.runTimeoutMs*(bound.checks.length+1),900000),run.startedAt.getTime()+Math.min(cfg.runTimeoutMs,isolation?.runTimeoutMs??Infinity),isolation?Date.parse(isolation.expiresAt):Infinity));
   if(deadlineAt<=new Date())throw stale();
   return {kind:'GENERIC',paceBrowser:scope.sideEffects==='READ_ONLY'&&Boolean(isolation),taskId:run.id,projectId:inv.projectId,environmentId:inv.environmentId,
     origins:[...new Set([...selected.browserOrigins,...selected.httpOrigins,...(isolation?.dependencyOrigins??[])])],

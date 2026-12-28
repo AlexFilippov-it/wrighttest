@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseGenericModelOutput,genericOperationSchema,genericModelContract,genericScopedUrl,genericSafeLocator,validateGenericSteps,applyGenericEdit,genericReadOnlySql,genericPlanSchema,genericAssertionSemantics} from '../src/services/ai-workspace-generic-policy';
+import {parseGenericModelOutput,genericOperationSchema,genericModelContract,genericScopedUrl,genericSafeLocator,validateGenericSteps,applyGenericEdit,explicitHttpAssertionReplacement,isHttpAssertionReplacementIntent,genericReadOnlySql,genericPlanSchema,genericAssertionSemantics} from '../src/services/ai-workspace-generic-policy';
 import {workspaceJobSchema,workspacePlanSchema,workspacePlanVersion} from '../src/services/ai-workspace-policy';
 const origin='http://127.0.0.1:8123';
 const payload={kind:'CREATE_CHECK',name:'Availability',url:origin+'/api/availability',steps:[{action:'httpRequest',http:{method:'GET',url:origin+'/api/availability',assertions:[{type:'statusEquals',expected:200},{type:'jsonPathEquals',path:'$.available',expected:true}],capture:[{source:'jsonPath',path:'$.id',saveAs:'ITEM_ID'}]}}],run:true,passive:true};
@@ -198,4 +198,32 @@ import {isPrimaryScheduleRequest} from '../src/services/ai-workspace-generic-pol
 test('daily schedule for an existing Suite is not a request to create a Suite',()=>{
  for(const prompt of ['Create a daily schedule named QA for the existing Suite Smoke at 22:15 Europe/Moscow','Создай ежедневное расписание для существующего набора Smoke','Schedule the existing Suite every day at 22:15','Запланируй существующий набор ежедневно'])assert.equal(isPrimaryScheduleRequest(prompt),true,prompt);
  for(const prompt of ['Create a Suite from existing Checks and schedule it every day','Show schedule history','Change the existing schedule','Создай набор из существующих проверок и добавь расписание'])assert.equal(isPrimaryScheduleRequest(prompt),false,prompt);
+});
+
+
+test('explicit HTTP assertion replacement edits exactly one expected scalar with no run or other changes',()=>{
+ const raw=[{action:'httpRequest',http:{method:'GET',url:origin,assertions:[{type:'statusEquals',expected:200},{type:'jsonPathEquals',path:'$.price',expected:3200},{type:'jsonPathEquals',path:'$.name',expected:'Widget'},{type:'jsonSchema',dialect:'draft-07',schema:{type:'object',required:['price']}}],capture:[{source:'jsonPath',path:'$.price',saveAs:'PRICE'}]}},{action:'assertVisible',selector:'#result'}];
+ const steps=validateGenericSteps(raw,[origin],5000);
+ const explicit='Измени на шаге 1 assertion 2 ожидаемое значение $.price с 3200 на 3300 без запуска';
+ const verified=explicitHttpAssertionReplacement(explicit,steps);
+ assert.deepEqual(verified,{stepIndex:0,assertionIndex:1,expected:3300});
+ const op=genericOperationSchema.parse({kind:'EDIT_CHECK',checkId:'check',replaceHttpAssertion:verified,run:false,passive:false});assert(op.kind==='EDIT_CHECK');
+ const changed=applyGenericEdit(steps,op,explicit);
+ assert.equal((changed[0].http!.assertions![1] as {expected:number}).expected,3300);
+ const expected=structuredClone(steps);(expected[0].http!.assertions![1] as {expected:number}).expected=3300;
+ assert.deepEqual(changed,expected); assert.equal((steps[0].http!.assertions![1] as {expected:number}).expected,3200);
+ assert.deepEqual(explicitHttpAssertionReplacement('Change expected status to 201',steps),{stepIndex:0,assertionIndex:0,expected:201});
+ assert.deepEqual(explicitHttpAssertionReplacement('Измени ожидаемую цену с 3200 на 3300',steps),verified);
+ assert.deepEqual(explicitHttpAssertionReplacement('Change stepIndex=0 assertionIndex=1 expected=3400',steps),{stepIndex:0,assertionIndex:1,expected:3400});
+ assert.deepEqual(explicitHttpAssertionReplacement('Измени ожидаемое значение $.name на «Gadget»',steps),{stepIndex:0,assertionIndex:2,expected:'Gadget'});
+ assert(isHttpAssertionReplacementIntent(explicit));
+ assert.throws(()=>applyGenericEdit(steps,{...op,run:true},explicit));
+ assert.throws(()=>applyGenericEdit(steps,{...op,passive:true},explicit));
+ assert.throws(()=>applyGenericEdit(steps,{...op,appendSteps:[{action:'assertVisible',selector:'#other'}]},explicit));
+ assert.throws(()=>applyGenericEdit(steps,{...op,replaceHttpAssertion:{stepIndex:0,assertionIndex:2,expected:3300}},explicit));
+ assert.throws(()=>applyGenericEdit(steps,{...op,replaceHttpAssertion:{stepIndex:0,assertionIndex:1,expected:4700}},explicit));
+ assert.throws(()=>applyGenericEdit(steps,op,'Fix the failed check so it passes'));
+ assert.throws(()=>parseGenericModelOutput({operationJson:JSON.stringify({...op,run:true}),explanation:'invalid'}));
+ for(const unsafe of ['Измени ожидаемое значение $.price на фактическое','Измени ожидаемое значение $.price на 3300 и запусти','Измени expected $.price на 3300 чтобы тест прошёл','Change expected status from 404 to 200','Change step 1 assertion 2 status to 201','Change step 1 assertion 2 and assertion 3 to 3300','Измени ожидаемое значение $.price на 3200','Change step 1 assertion 4 expected to 1','Change step 1 assertion 9 expected to 1'])assert.equal(explicitHttpAssertionReplacement(unsafe,steps),null,unsafe);
+ assert.equal(explicitHttpAssertionReplacement('Change expected status to 201',[steps[0],steps[0]]),null,'ambiguous status');
 });
