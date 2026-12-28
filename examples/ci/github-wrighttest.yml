@@ -1,0 +1,70 @@
+name: WrightTest quality gate
+# Copy to the CLIENT repository. Call only after a trusted deployment job.
+on:
+  workflow_call:
+    inputs:
+      tested_sha:
+        required: true
+        type: string
+    secrets:
+      WRIGHTTEST_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      tested_sha:
+        description: SHA actually deployed to staging
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  wrighttest:
+    name: WrightTest quality gate
+    runs-on: ubuntu-latest
+    environment: wrighttest-staging
+    timeout-minutes: 25
+    steps:
+      - name: Confirm trusted source and deployed revision
+        env:
+          TRUSTED_PR: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          EXPECTED_SHA: ${{ inputs.tested_sha }}
+          VERSION_URL: ${{ vars.STAGING_VERSION_URL }}
+        run: |
+          set -euo pipefail
+          test "$TRUSTED_PR" = true || { echo 'Untrusted PR: run a trusted approved pipeline instead'; exit 2; }
+          test -n "$VERSION_URL" && test -n "$EXPECTED_SHA"
+          curl --fail --silent --show-error --proto '=https' --max-time 15 "$VERSION_URL" | jq -e --arg sha "$EXPECTED_SHA" '.commit == $sha' >/dev/null
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: '22'
+      - name: Install pinned CLI
+        # The package must first be released or provided via your trusted internal registry.
+        run: npm install --global @wrighttest/cli@0.6.0
+      - name: Run saved Suite
+        id: wrighttest
+        env:
+          WRIGHTTEST_URL: ${{ vars.WRIGHTTEST_URL }}
+          WRIGHTTEST_TOKEN: ${{ secrets.WRIGHTTEST_TOKEN }}
+          WT_PROJECT: ${{ vars.WRIGHTTEST_PROJECT }}
+          WT_ENVIRONMENT: ${{ vars.WRIGHTTEST_ENVIRONMENT }}
+          WT_SUITE: ${{ vars.WRIGHTTEST_SUITE }}
+          TESTED_SHA: ${{ inputs.tested_sha }}
+        run: |
+          set -euo pipefail
+          wrighttest run suite --project "$WT_PROJECT" --environment "$WT_ENVIRONMENT" --suite "$WT_SUITE" --wait --timeout 900 --commit "$TESTED_SHA" --ref "$GITHUB_REF" --provider github --pipeline "$GITHUB_RUN_ID" --job "$GITHUB_JOB" --job-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --idempotency-key "gh-$GITHUB_RUN_ID-$GITHUB_JOB-$GITHUB_RUN_ATTEMPT" --report-dir ./wrighttest-results
+      - name: Build Allure HTML
+        if: always() && steps.wrighttest.outcome != 'skipped'
+        run: |
+          set -euo pipefail
+          test -f wrighttest-results/summary.json
+          npm exec --yes --package=allure-commandline@2.34.0 -- allure generate ./wrighttest-results/allure-results --clean -o ./allure-report
+          node -e 'const s=require("./wrighttest-results/summary.json"); console.log("WrightTest run:",s.runUrl||s.executionId)'
+      - uses: actions/upload-artifact@v4.6.2
+        if: always()
+        with:
+          name: wrighttest-results
+          path: |
+            wrighttest-results/
+            allure-report/
+          if-no-files-found: warn
+          retention-days: 7

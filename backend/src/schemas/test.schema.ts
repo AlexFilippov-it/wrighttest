@@ -162,6 +162,7 @@ export const StepSchema = z.object({
   value: z.string().optional(),
   expected: z.string().optional(),
   databaseConnectionId: z.string().min(1).optional(),
+  databaseConnectionName: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/).optional(),
   sql: z.string().max(20_000).optional(),
   parameters: z.record(z.string(), z.union([z.string().max(10_000), z.number().finite(), z.boolean(), z.null()])).optional(),
   assertion: z.object({
@@ -217,7 +218,7 @@ export const StepSchema = z.object({
     }
   }
   if (step.action === 'executeSql' || step.action === 'assertDatabaseResult') {
-    if (!step.databaseConnectionId) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Database connection is required', path: ['databaseConnectionId'] });
+    if (Boolean(step.databaseConnectionId) === Boolean(step.databaseConnectionName)) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Database connection is required', path: ['databaseConnectionId'] });
     if (!step.sql?.trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'SQL query is required', path: ['sql'] });
     if (step.action === 'assertDatabaseResult' && !step.assertion) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Database assertion is required', path: ['assertion'] });
     if (step.assertion) {

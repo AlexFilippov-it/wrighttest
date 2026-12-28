@@ -38,6 +38,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
+          node scripts/check-release-versions.mjs
           git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main || {
             echo "::error::Publish commit is not part of main."
             exit 1

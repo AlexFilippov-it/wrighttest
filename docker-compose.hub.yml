@@ -72,6 +72,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?ADMIN_PASSWORD is required}
       WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
       WRIGHTTEST_HTTP_ALLOWED_HOSTS: ${WRIGHTTEST_HTTP_ALLOWED_HOSTS:-}
+      WRIGHTTEST_PRIVATE_TARGETS: ${WRIGHTTEST_PRIVATE_TARGETS:-}
       # Optional isolated-browser profile; no Docker socket or privileged runtime controller.
       WRIGHTTEST_ISOLATED_BROWSER_ENABLED: ${WRIGHTTEST_ISOLATED_BROWSER_ENABLED:-0}
       WRIGHTTEST_ISOLATED_BROWSER_RUNTIME: compose
@@ -139,6 +140,7 @@ services:
       net.ipv6.conf.all.disable_ipv6: '1'
     environment:
       WT_GATEWAY_SECRET: ${WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET:-}
+      WT_PRIVATE_BROWSER_TARGETS: ${WRIGHTTEST_PRIVATE_BROWSER_TARGETS:-}
       NODE_ENV: production
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=32m

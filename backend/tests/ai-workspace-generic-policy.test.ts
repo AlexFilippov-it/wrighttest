@@ -193,3 +193,9 @@ test('existing Suite operation uses saved Check IDs without new definitions, rej
  const plan=genericPlanSchema.parse({targetUrl:origin+'/',expectedStatus:200,checkId:null,timeoutMs:5000,explanation:'existing',operation,binding:'b'.repeat(64),details:{},steps:[{kind:'PREPARE',title:'Prepare'},{kind:'EXECUTE',title:'Run'},{kind:'REPORT',title:'Report'}]});
  assert.notEqual(workspacePlanVersion('task',1,'provider',1,plan),workspacePlanVersion('task',1,'provider',1,{...plan,operation:{...result,checkIds:[...result.checkIds].reverse()}}));
 });
+
+import {isPrimaryScheduleRequest} from '../src/services/ai-workspace-generic-policy';
+test('daily schedule for an existing Suite is not a request to create a Suite',()=>{
+ for(const prompt of ['Create a daily schedule named QA for the existing Suite Smoke at 22:15 Europe/Moscow','Создай ежедневное расписание для существующего набора Smoke','Schedule the existing Suite every day at 22:15','Запланируй существующий набор ежедневно'])assert.equal(isPrimaryScheduleRequest(prompt),true,prompt);
+ for(const prompt of ['Create a Suite from existing Checks and schedule it every day','Show schedule history','Change the existing schedule','Создай набор из существующих проверок и добавь расписание'])assert.equal(isPrimaryScheduleRequest(prompt),false,prompt);
+});

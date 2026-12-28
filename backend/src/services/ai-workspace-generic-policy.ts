@@ -42,8 +42,8 @@ export const draftEditSchema=z.discriminatedUnion('kind',[
 export const genericOperationSchema=z.discriminatedUnion('kind',[
  z.strictObject({kind:z.literal('ANSWER'),answer:z.string().trim().min(1).max(1500)}),
  z.strictObject({kind:z.literal('VIEW_CHECK'),checkId:id}),
- z.strictObject({kind:z.literal('DISCOVER'),url:z.string().min(1).max(1024),run:z.boolean(),checkId:id.optional(),insertAt:draftIndex.optional(),referenceTaskId:id.optional(),referenceStepIndex:draftIndex.optional()}),
- z.strictObject({kind:z.literal('DISCOVERY_EDIT'),checkId:id,insertAt:draftIndex,steps:stepList}),
+ z.strictObject({kind:z.literal('DISCOVER'),authenticated:z.literal(true).optional(),url:z.string().min(1).max(1024),run:z.boolean(),checkId:id.optional(),insertAt:draftIndex.optional(),referenceTaskId:id.optional(),referenceStepIndex:draftIndex.optional()}),
+ z.strictObject({kind:z.literal('DISCOVERY_EDIT'),authenticated:z.literal(true).optional(),checkId:id,insertAt:draftIndex,steps:stepList}),
  z.strictObject({kind:z.literal('CREATE_DRAFT'),name:z.string().trim().min(1).max(200),url:z.string().max(1024),steps:z.array(StepSchema).max(40)}),
  z.strictObject({kind:z.literal('EDIT_DRAFT'),checkId:id,edits:z.array(draftEditSchema).min(1).max(20)}),
   z.strictObject({kind:z.literal('CREATE_WORKFLOW'),name:z.string().trim().min(1).max(200),checks:z.array(draftCheck).min(1).max(8),mappings:z.array(draftMapping).max(30),run:z.boolean(),passive:z.boolean(),schedule:draftSchedule.optional(),browserRequests}),
@@ -89,6 +89,11 @@ export const genericAssertionSemantics=[
   'HTTP statusEquals expected is an integer; jsonPathEquals expected preserves the requested JSON type; textContains expected is a string.'
 ].join(' ');
 
+// A schedule for an existing Suite is not a request to create a Suite.
+export function isPrimaryScheduleRequest(prompt:string){
+ const text=prompt.trim();
+ return /^(?:(?:create|add|set up|make)\s+(?:(?:a|an|new|daily|weekly|recurring)\s+){0,4}schedule\b|schedule\s+(?=.*(?:daily|weekly|every|at\s+[0-9]))|(?:создай|создать|добавь|установи)\s+(?:(?:новое|ежедневное|еженедельное|регулярное)\s+){0,4}расписани[\p{L}]*|запланируй(?:\s|$))/iu.test(text);
+}
 export const isNetworkOperation=(op:GenericOperation)=>op.kind==='DISCOVER'||op.kind==='RUN_CHECK'||op.kind==='RUN_SUITE'||((op.kind==='CREATE_CHECK'||op.kind==='EDIT_CHECK'||op.kind==='CREATE_WORKFLOW'||op.kind==='CREATE_SUITE')&&op.run);
 export const needsScope=(op:GenericOperation)=>isNetworkOperation(op)||op.kind==='PASSIVE_ANALYSIS'||op.kind==='UNTESTED_ENDPOINTS'||op.kind==='CREATE_CHECK'||op.kind==='EDIT_CHECK'||op.kind==='CREATE_WORKFLOW'||op.kind==='CREATE_SUITE'||op.kind==='DISCOVERY_EDIT';
 export function parseGenericModelOutput(raw:z.infer<typeof genericModelSchema>):{operation:GenericOperation,explanation:string}{

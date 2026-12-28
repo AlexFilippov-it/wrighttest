@@ -1,6 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
+import {createNativeCheckRunRows} from '../services/native-execution';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { DATA_DRIVEN_CASE_REQUIRED_ERROR, hasTestDataCases } from '../utils/test-data';
 import { isWebhookSecretConfigured, verifyWebhookSignature } from '../services/webhook-security';
@@ -59,9 +60,7 @@ export async function webhookRoutes(fastify: FastifyInstance) {
         return reply.status(202).send({ queued: jobs.length, jobs });
       }
 
-      const run = await prisma.testRun.create({
-        data: { testId, status: 'PENDING', environmentId }
-      });
+      const run = await prisma.$transaction(tx=>createNativeCheckRunRows(tx,test,{environmentId,source:'WEBHOOK'}));
       await enqueueTestRun({ id: run.id, testId, environmentId });
       jobs.push({ testRunId: run.id, testId });
     } else if (projectId) {
@@ -89,9 +88,7 @@ export async function webhookRoutes(fastify: FastifyInstance) {
           continue;
         }
 
-        const run = await prisma.testRun.create({
-          data: { testId: test.id, status: 'PENDING', environmentId }
-        });
+        const run = await prisma.$transaction(tx=>createNativeCheckRunRows(tx,test,{environmentId,source:'WEBHOOK'}));
         await enqueueTestRun({ id: run.id, testId: test.id, environmentId });
         jobs.push({ testRunId: run.id, testId: test.id });
       }

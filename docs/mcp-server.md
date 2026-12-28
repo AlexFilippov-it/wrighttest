@@ -1,6 +1,6 @@
 # WrightTest MCP Server
 
-The local MCP server exposes WrightTest projects, checks, suites, runs, results, safe browser exploration, and safe database-connection metadata to a connected AI client. It uses the existing authenticated HTTP API; it does not connect directly to WrightTest's PostgreSQL database or implement check execution itself. The server supports **stdio only** and does not add a public MCP endpoint. The 32 tools comprise 23 core project/check/suite/run, project-variable, and database-connection metadata tools, plus nine browser-session tools. The external client workflow is distinct from the integrated [AI Workspace](ai-workspace.md), which uses an administrator-configured provider. The MCP adapter does not embed a model or grant provider-management access.
+The local MCP server exposes WrightTest projects, checks, suites, runs, results, safe browser exploration, and safe database-connection metadata to a connected AI client. It uses the existing authenticated HTTP API; it does not connect directly to WrightTest's PostgreSQL database or implement check execution itself. The server supports **stdio only** and does not add a public MCP endpoint. The 32 tools comprise 23 core project/check/suite/run, project-variable, and database-connection metadata tools, plus nine browser-session tools. The external client workflow is distinct from the integrated [AI Workspace](ai-workspace.md), which uses an administrator-configured provider. The v0.6.0 adapter does not embed a model or grant provider-management access. The native [CI execution API](ci-execution.md) uses a separate revision-bound `wtc_` credential; it is not an MCP token and provides no additional MCP tools.
 
 ## Security read-only profile (Security Stage 3)
 
@@ -85,7 +85,7 @@ curl -X DELETE "$WRIGHTTEST_URL/auth/api-tokens/$TOKEN_ID" \
 Requirements: Node.js 20 or later and npm. From the WrightTest repository root:
 
 ```bash
-npm install
+npm ci
 npm run build -w mcp-server
 ```
 

@@ -1,10 +1,12 @@
 import cron from 'node-cron';
 import type { Schedule } from '@prisma/client';
 import prisma from '../prisma';
+import {createNativeCheckRunRows} from './native-execution';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import { DATA_DRIVEN_CASE_REQUIRED_ERROR, hasTestDataCases } from '../utils/test-data';
 import { createSuiteRun } from './suite-runner';
 import { runScheduledShop } from './ai-workspace-shop';
+import {isRecurringSchedule,runRecurringSchedule} from './recurring-execution';
 import { isControlledGenericSchedule } from './ai-workspace-schedule-policy';
 
 class SchedulerService {
@@ -20,6 +22,10 @@ class SchedulerService {
       console.log(`[Scheduler] Running schedule "${schedule.name}"`);
 
       try {
+        if(isRecurringSchedule(schedule)){
+          if(context.execution?.reason!=='scheduled')return;
+          const result=await runRecurringSchedule(schedule,context.date);if(result==='STOP')this.unregister(schedule.id);return;
+        }
         if(isControlledGenericSchedule(schedule)){
           if(context.execution?.reason!=='scheduled')return;
           const result=await (await import('./ai-workspace-generic-schedule')).runScheduledGeneric(schedule,context.date);
@@ -54,14 +60,7 @@ class SchedulerService {
               });
               console.log(`[Scheduler] Skipped data-driven test "${test.name}" without explicit case`);
             } else {
-              const run = await prisma.testRun.create({
-                data: {
-                  testId,
-                  status: 'PENDING',
-                  environmentId: schedule.environmentId ?? undefined,
-                  scheduleId: schedule.id
-                }
-              });
+              const run=await prisma.$transaction(tx=>createNativeCheckRunRows(tx,test,{environmentId:schedule.environmentId??undefined,scheduleId:schedule.id,source:'SCHEDULE'}));
 
               await enqueueTestRun({ id: run.id, testId, environmentId: schedule.environmentId ?? undefined });
               queued = 1;

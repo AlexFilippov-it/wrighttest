@@ -17,7 +17,7 @@ const OWN_LABEL = 'io.wrighttest.isolated-browser.job';
 type Net = {Name:string; Id:string; Internal:boolean; Driver:string; EnableIPv6:boolean; Options:Record<string,string>; Labels:Record<string,string>; Containers:Record<string,{Name:string;IPv4Address:string}>|null};
 type Container = {Id:string;Config:{Labels:Record<string,string>};NetworkSettings:{Networks:Record<string,{IPAddress:string}>}};
 type Pin = {origin:string;address:string};
-export type IsolatedBrowserOptions = {origins:string[];deadlineAt:Date;requestBudget:number;signal?:AbortSignal};
+export type IsolatedBrowserOptions = {origins:string[];deadlineAt:Date;requestBudget:number;signal?:AbortSignal;privatePins?:Pin[]};
 export type IsolatedBrowser = {browser:Browser;close:()=>Promise<void>};
 const error = (stage?:string) => new Error('Isolated Browser unavailable or denied'+(stage?' ('+stage+')':'')+'; no fallback is permitted.');
 const safeEnv = () => {
@@ -131,6 +131,7 @@ export async function launchIsolatedBrowser(options:IsolatedBrowserOptions):Prom
   const deadline=options.deadlineAt.getTime();
   if(!Number.isSafeInteger(deadline)||deadline-Date.now()<2000||deadline-Date.now()>900000||
     !Number.isSafeInteger(options.requestBudget)||options.requestBudget<1||options.requestBudget>10000)throw error();
+  if(options.privatePins?.length&&process.env.WRIGHTTEST_ISOLATED_BROWSER_RUNTIME!=='compose')throw error();
   if(process.env.WRIGHTTEST_ISOLATED_BROWSER_RUNTIME==='compose'){
     const fixture=process.env.WT_COMPOSE_TEST_ORIGINS;
     if(fixture&&process.env.NODE_ENV!=='test')throw error();
@@ -139,6 +140,10 @@ export async function launchIsolatedBrowser(options:IsolatedBrowserOptions):Prom
       const allowed=new Set(fixture.split(','));
       if(!options.origins.length||options.origins.length>64||new Set(options.origins).size!==options.origins.length)throw error();
       pins=options.origins.map(origin=>{const u=new URL(origin);if(!allowed.has(origin)||u.origin!==origin||u.username||u.password||!net.isIPv4(u.hostname)||ipaddr.parse(u.hostname).range()!=='private'||!(u.protocol==='http:'||u.protocol==='https:'&&!u.port))throw error();return{origin,address:u.hostname};});
+    }else if(options.privatePins?.length){
+      const priv=options.privatePins;if(priv.some(p=>!options.origins.includes(p.origin)||!net.isIPv4(p.address)||ipaddr.parse(p.address).range()!=='private'||new URL(p.origin).protocol!=='https:')||new Set(priv.map(p=>p.origin)).size!==priv.length)throw error();
+      const publicOrigins=options.origins.filter(o=>!priv.some(p=>p.origin===o));
+      pins=[...priv,...(publicOrigins.length?await pinOrigins(publicOrigins):[])];
     }else pins=await pinOrigins(options.origins);
     return launchComposeBrowser(options,pins);
   }

@@ -21,3 +21,11 @@ export function managementIntent(text:string):ManagementIntent|null{
  m=/^(?:укажи|задай|установи|измени|set|change)\s+(?:базовый URL|base URL)\s*[:—-]?\s*(https?:\/\/\S+)$/iu.exec(s);if(m){const baseUrl=managementUrl(m[1]);if(baseUrl)return {kind:'ENVIRONMENT_URL',baseUrl};}
  return null;
 }
+
+/** UI routing hint only. Backend still enforces the exact current grant, runtime and Scope. */
+export function workspacePrivateBrowserOrigins(value:unknown,now=Date.now()):string[]{
+ if(!value||typeof value!=='object')return [];
+ const result=value as {configuration?:{enabled?:boolean;expiresAt?:string;origins?:unknown[]};operatorOrigins?:unknown[]};
+ const config=result.configuration;if(!config?.enabled||typeof config.expiresAt!=='string'||!Number.isFinite(Date.parse(config.expiresAt))||Date.parse(config.expiresAt)<=now||!Array.isArray(config.origins)||!Array.isArray(result.operatorOrigins))return [];
+ return [...new Set(config.origins.filter((x):x is string=>typeof x==='string'&&result.operatorOrigins!.includes(x)&&x.startsWith('https://')&&managementUrl(x)===x+'/'))];
+}

@@ -36,7 +36,7 @@ export function hasAssertionSteps(steps: Step[]) {
 
 export function validateStepRequirements(step: Step): StepRequirementIssue | null {
   if (step.action === 'executeSql' || step.action === 'assertDatabaseResult') {
-    if (!step.databaseConnectionId?.trim()) {
+    if (Boolean(step.databaseConnectionId?.trim())===Boolean(step.databaseConnectionName?.trim())) {
       return { message: required('Database connection'), fields: { value: required('Database connection') } };
     }
     if (!step.sql?.trim()) {

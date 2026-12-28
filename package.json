@@ -1,6 +1,6 @@
 {
   "name": "wrighttest",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "AI-powered, self-hosted test automation platform built on Playwright",
   "private": true,
   "homepage": "https://wrighttest.com",
@@ -11,7 +11,8 @@
   "workspaces": [
     "frontend",
     "backend",
-    "mcp-server"
+    "mcp-server",
+    "cli"
   ],
   "overrides": {
     "@prisma/config": {
@@ -24,6 +25,7 @@
     "dev:backend": "npm run dev -w backend",
     "dev:frontend": "npm run dev -w frontend",
     "i18n:check": "node scripts/check-locales.mjs",
+    "version:check": "node scripts/check-release-versions.mjs",
     "test:e2e:typecheck": "tsc --noEmit -p e2e/tsconfig.json",
     "test:e2e": "dotenv -e .env -- playwright test --config=e2e/playwright.config.ts",
     "test:e2e:integration": "E2E_INTEGRATION=1 npm run test:e2e --",

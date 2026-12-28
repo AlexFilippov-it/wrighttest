@@ -7,6 +7,7 @@ import { schedulerService } from '../services/scheduler';
 import { getAuthUser, getProjectAccessStatusCode, requireProjectRole, isApiTokenRequest } from '../utils/project-access';
 import {isVerifiedHumanSession} from '../utils/human-session';
 import {WorkspaceError} from '../services/ai-workspace-policy';
+import {isRecurringSchedule,pauseRecurring} from '../services/recurring-execution';
 import {isControlledGenericSchedule,genericScheduleActivationSchema} from '../services/ai-workspace-schedule-policy';
 import {activateGenericSchedule,makeGenericSchedulePreview,revokeGenericSchedule,updateGenericScheduleTime} from '../services/ai-workspace-generic-schedule';
 
@@ -16,7 +17,7 @@ const ScheduleSchema = z.object({
   suiteId: z.string().optional(),
   testId: z.string().optional(),
   environmentId: z.string().optional(),
-  enabled: z.boolean().default(true)
+  enabled: z.boolean().default(false)
 }).refine((value) => Boolean(value.suiteId) !== Boolean(value.testId), {
   message: 'Either suiteId or testId is required'
 });
@@ -157,7 +158,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
         environmentId: environment?.id ?? null,
         environment: environment ? { id: environment.id, name: environment.name } : null,
         enabled: schedule.enabled,
-        workspaceControlled:isControlledGenericSchedule(schedule),
+        workspaceControlled:isControlledGenericSchedule(schedule)||isRecurringSchedule(schedule),
         lastRunAt: lastRun?.startedAt ?? schedule.lastRunAt,
         lastRunStatus: lastRun?.status ?? null,
         nextRunAt: schedule.enabled
@@ -306,6 +307,11 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
 
+    if(isRecurringSchedule(current)){
+      if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});
+      if(Object.keys(result.data).length===1&&result.data.enabled===false){try{const row=await pauseRecurring(current.id,userId);schedulerService.unregister(row.id);return row;}catch{return reply.status(403).send({code:'FORBIDDEN'});}}
+      return reply.status(409).send({code:'PLAN_STALE'});
+    }
     if(isControlledGenericSchedule(current)){
       if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});
       try{
@@ -371,6 +377,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       await requireProjectRole(current.projectId, userId, ['OWNER', 'EDITOR']);
       if(isControlledGenericSchedule(current)&&(!isVerifiedHumanSession(req)||isApiTokenRequest(req)))return reply.status(403).send({code:'FORBIDDEN'});
 
+      if(isRecurringSchedule(current)){if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});await pauseRecurring(current.id,userId);}
       schedulerService.unregister(req.params.id);
       await prisma.schedule.delete({ where: { id: req.params.id } });
       return reply.status(204).send();

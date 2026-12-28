@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import prisma from '../prisma';
+import {createNativeCheckRunRows,nativeDefinitionBinding} from '../services/native-execution';
 import { enqueueTestRun, prepareRunVariableSnapshot } from '../queue/batch-sequencer';
 import { getAccessibleProjectIds, getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
 import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
@@ -269,14 +270,7 @@ export async function runRoutes(fastify: FastifyInstance) {
       }
     }
 
-    const run = await prisma.testRun.create({
-      data: {
-        testId: test.id,
-        status: 'PENDING',
-        environmentId: body.data.environmentId,
-        ...(dataCaseSnapshot ? { ...dataCaseSnapshot, dataCaseVariables: dataCaseSnapshot.dataCaseVariables as Prisma.InputJsonValue } : {})
-      }
-    });
+    const run=await prisma.$transaction(tx=>createNativeCheckRunRows(tx,test,{environmentId:body.data.environmentId,dataCaseIndex:body.data.dataCaseIndex,source:isApiTokenRequest(req)?'API':'UI'}));
 
     const job = await enqueueTestRun(run);
 

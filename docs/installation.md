@@ -27,7 +27,7 @@ docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d --wait
 ```
 
-Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. The v0.4.0 release published backend, frontend and noVNC tags; the previous `0.3.0` tags remain available. Set `WRIGHTTEST_IMAGE_TAG` to the intended verified published version. Use `0.5.0` only after the matching release and image tags are actually published.
+Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. v0.5.0 is the latest verified published release in this document; use the matching `0.5.0` tag for all five images and version-matched Compose/seccomp files. The v0.4.0 and v0.3.0 images remain historical rollback targets. v0.6.0 is an unpublished local candidate and must currently be built from source. Back up PostgreSQL and preserve encryption keys before upgrading; do not start a new release on the only copy of production data. See the [0.6.0 acceptance and restore evidence](release/v0.6.0/acceptance.md).
 
 ### Windows checkout and shell scripts
 
@@ -37,9 +37,10 @@ Database, Redis and VNC/noVNC host ports bind to loopback by default. Keep them 
 
 The backend runs Prisma migrations and seed initialization as part of startup. Do not point a first-time install at an existing database without a verified backup and migration plan.
 
-## Optional isolated Browser profile (v0.5.0 candidate)
+<a id="optional-isolated-browser-profile-v050-candidate"></a>
+## Optional isolated Browser profile
 
-**Release requirement:** full native Compose/hosted CI must pass before publishing matching images. This is an opt-in workflow on compatible Docker Engine/Desktop with Compose V2. Locally tested with native ARM64 isolated Browser/gateway images and the ordinary AMD64 application stack under Apple Silicon emulation. This is not full ARM64 application support. Both final AMD64 browser/gateway images built successfully, but AMD64 Chromium under ARM emulation did not meet effective seccomp requirements and correctly refused readiness (sandbox probe exit 1). A separate native Ubuntu 24.04.5 amd64 probe using the exact pinned Playwright base, verified locked packages, release sandbox checker and supplied seccomp profile passed Chromium Layer 1, PID/network namespaces, Seccomp-BPF/TSYNC and renderer verification. This proves native sandbox operation in the tested environment, not the complete final native Compose stack. The separate pre-release probe did not exercise the full native Compose profile; use the actual matching revision’s CI results for full-stack verification. Do not disable sandboxing or change security settings to make it work.
+**Release requirement:** the exact release revision must pass native Compose/hosted CI and the consolidated hosted client CI gate before publication. v0.6.0 was locally accepted on the native ARM64 isolated Browser/gateway runtime with emulated AMD64 ordinary components, and separately on a native Linux amd64 clean Compose test host: five images built, seven services healthy, private Browser → HTTP → SQL Suite 3/3 passed with CLI and real reports. The native amd64 test did not substitute for hosted GitHub/GitLab pipelines. Full native ARM64 support is not claimed for the ordinary published application images. The earlier v0.5.0 emulated AMD64 Chromium probe refused readiness when effective seccomp could not be established; do not disable sandboxing or relax security settings.
 
 1. Install the ordinary stack using the matching candidate checkout. Preserve existing `.env` values and backup state. Use the supplied `backend/isolated-browser/compose-seccomp.json`; the Compose file references that exact relative path. Docker must support the supplied Linux seccomp/namespace sandbox requirements. No host-side browser build script, Node installation, Docker socket mount, privileged container or additional Linux capabilities is required by this profile.
 2. Generate a separate secret with `openssl rand -hex 32`, then set the following values in `.env` (replace the placeholder with the generated 64 hexadecimal characters):
@@ -58,7 +59,7 @@ docker compose --profile isolated-browser ps
 
 4. Verify backend health and confirm the isolated runtime is ready without disabling security. Sign in, configure an AI provider and approve an explicit Browser Isolation scope in the target project's Security settings as Owner. Use only a permitted primary origin plus necessary read-only dependencies, policy lifetime, request budget and explicit operation approval. See [AI Workspace](ai-workspace.md#3-browser-exploration-and-execution). A running service by itself is not proof of effective Chromium sandboxing; unavailable runtime or invalid approval must fail closed.
 
-Docker Hub installs must use the matching Compose file **and** supplied seccomp file, with matching `WRIGHTTEST_IMAGE_TAG=0.5.0` and all five application image tags verified after publication. The two added images are `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway`; the planned native amd64/arm64 builds remain subject to the native CI gates. The three base published application images are amd64. Use the same `.env` settings, then:
+For the verified published v0.5.0 release, Docker Hub installs must use **its matching Compose file and seccomp file**, `WRIGHTTEST_IMAGE_TAG=0.5.0`, and all five matching tags. The two runtime images `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway` were published for amd64/arm64; the three base application images are amd64. Do not select the unpublished 0.6.0 tag. The new candidate remains subject to its own release gates. Use the same `.env` settings, then:
 
 ```bash
 docker compose -f docker-compose.hub.yml --profile isolated-browser pull
@@ -68,7 +69,11 @@ docker compose -f docker-compose.hub.yml --profile isolated-browser ps
 
 To disable the optional runtime, first revoke active scopes and confirm no isolated run is in progress. Stop the optional services using `docker compose --profile isolated-browser stop isolated-browser isolated-gateway` (use the same `-f docker-compose.hub.yml` if applicable). Set `WRIGHTTEST_ISOLATED_BROWSER_ENABLED=0` and start the ordinary stack again to apply the environment change. Keep volumes and application data. Missing isolated runtime must not grant an unisolated external execution path.
 
-The browser container uses `network_mode: none` and private Unix sockets. The separate gateway has dedicated egress only and no database/backend network attachment. The browser does not receive the gateway management socket, provider/database credentials or host Docker socket. Encrypted TLS traffic is not intercepted; the gateway enforces pinned public CONNECT authority, SNI and bounded connections, while the application's separate per-request guard enforces actual HTTP scopes. This topology does not sandbox a compromised trusted gateway or protect against a compromised Docker daemon/kernel. Keep the approved origin policy narrow; no active scanning or arbitrary external authentication is implied.
+The browser container uses `network_mode: none` and private Unix sockets. The separate gateway has dedicated egress only and no database/backend network attachment. The browser does not receive the gateway management socket, provider/database credentials or host Docker socket. Encrypted TLS traffic is not intercepted; the gateway enforces exact approved CONNECT authority, pinned IPv4, SNI and bounded connections, while the application's separate per-request guard enforces actual HTTP scopes. This topology does not sandbox a compromised trusted gateway or protect against a compromised Docker daemon/kernel. Keep the approved origin policy narrow; no active scanning or arbitrary external authentication is implied.
+
+## Private staging and CI commissioning
+
+The optional isolated Browser profile is separate from target approval. For v0.6.0, explicitly pin permitted private addresses at operator level and approve each target and expiry as Owner. See [private environments](private-environments.md). CI clients need only the API base and a scoped token, not database or saved-auth credentials. See [CI/CLI](ci-execution.md) and [recurring execution](recurring-execution.md).
 
 ## Local development
 

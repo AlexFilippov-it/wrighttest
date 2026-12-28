@@ -4,6 +4,7 @@ import { encryptRunVariablesSnapshot, decryptRunVariablesSnapshot, isProjectVari
 import { buildDataCaseSnapshot, getTestDataCases } from '../utils/test-data';
 import type { VariableEntry } from '../utils/variable-context';
 import { enqueueTestRun } from '../queue/batch-sequencer';
+import {nativeDefinitionBinding} from './native-execution';
 
 const HANDOFF_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -122,26 +123,33 @@ function safeSuiteRun(run: Record<string, unknown>) {
   return safe;
 }
 
-export async function createSuiteRun(suite: SuiteLike, options: {
+export type SuiteRunOptions = {
   environmentId?: string;
   scheduleId?: string;
   triggeredBy?: string;
   dataCaseIndexes?: Record<string, number>;
-}) {
+  executionInvocationId?: string;
+  source?: string;
+};
+
+export async function createSuiteRunRows(tx: Prisma.TransactionClient, suite: SuiteLike, options: SuiteRunOptions) {
+  if(options.environmentId&&!await tx.environment.findFirst({where:{id:options.environmentId,projectId:suite.projectId},select:{id:true}}))throw new Error('Environment not found in project.');
   const config = normalizeSuiteConfig(suite);
   if (options.dataCaseIndexes) config.dataCaseIndexes = { ...config.dataCaseIndexes, ...options.dataCaseIndexes };
-  const tests = await prisma.test.findMany({
+  const tests = await tx.test.findMany({
     where: { id: { in: config.orderedTestIds }, projectId: suite.projectId },
     select: { id: true, steps: true, testData: true }
   });
   if (tests.length !== config.orderedTestIds.length) throw new Error('All suite checks must exist in the same project.');
   validateSuiteConfiguration({ executionMode: suite.executionMode, testIds: config.orderedTestIds, config, tests });
 
+  const revisions=Object.fromEntries(await Promise.all(config.orderedTestIds.map(async id=>[id,await nativeDefinitionBinding(tx,id,suite.projectId,options.environmentId)])));
   const ids = suite.executionMode === 'SEQUENTIAL' ? config.orderedTestIds.slice(0, 1) : config.orderedTestIds;
-  const created = await prisma.$transaction(async (tx) => {
     const suiteRun = await tx.suiteRun.create({
       data: {
         suiteId: suite.id,
+        executionInvocationId: options.executionInvocationId,
+        revisionBindings:revisions,executionSource:options.source??(options.scheduleId?'SCHEDULE':'UI_OR_API'),
         projectId: suite.projectId,
         suiteName: suite.name,
         environmentId: options.environmentId,
@@ -163,6 +171,7 @@ export async function createSuiteRun(suite: SuiteLike, options: {
       const run = await tx.testRun.create({
         data: {
           testId,
+          definitionBinding:revisions[testId],executionSource:options.source??(options.scheduleId?'SCHEDULE':'UI_OR_API'),
           status: 'PENDING',
           environmentId: options.environmentId,
           scheduleId: options.scheduleId,
@@ -179,10 +188,12 @@ export async function createSuiteRun(suite: SuiteLike, options: {
       created.push({ id: run.id, testId, suiteOrder: order });
     }
     return { suiteRun, created };
-  });
+}
+
+export async function submitSuiteRun(created: Awaited<ReturnType<typeof createSuiteRunRows>>, environmentId?: string) {
 
   try {
-    for (const run of created.created) await enqueueTestRun({ id: run.id, testId: run.testId, environmentId: options.environmentId });
+    for (const run of created.created) await enqueueTestRun({ id: run.id, testId: run.testId, environmentId });
   } catch (error) {
     await prisma.$transaction(async (tx) => {
       await tx.testRun.updateMany({
@@ -199,6 +210,11 @@ export async function createSuiteRun(suite: SuiteLike, options: {
   return { suiteRun: safeSuiteRun(created.suiteRun as unknown as Record<string, unknown>), runs: created.created };
 }
 
+export async function createSuiteRun(suite: SuiteLike, options: SuiteRunOptions) {
+  const created = await prisma.$transaction(tx => createSuiteRunRows(tx, suite, options));
+  return submitSuiteRun(created, options.environmentId);
+}
+
 export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId: string, status: 'PASSED' | 'FAILED', entries: VariableEntry[]) {
   const run = await tx.testRun.findUnique({ where: { id: testRunId }, select: { suiteRunId: true, suiteOrder: true } });
   if (!run?.suiteRunId || run.suiteOrder === null) return null;
@@ -211,7 +227,7 @@ export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId
 
   if (suiteRun.executionMode === 'INDEPENDENT') {
     const children = await tx.testRun.findMany({ where: { suiteRunId: suiteRun.id }, select: { status: true } });
-    const allTerminal = children.every((child) => child.status === 'PASSED' || child.status === 'FAILED');
+    const allTerminal = children.length === config.orderedTestIds.length && children.every((child) => child.status === 'PASSED' || child.status === 'FAILED');
     const anyFailed = children.some((child) => child.status === 'FAILED');
     if (allTerminal) await tx.suiteRun.update({ where: { id: suiteRun.id }, data: {
       status: anyFailed ? 'FAILED' : 'PASSED', finishedAt: new Date(),
@@ -296,6 +312,7 @@ export async function finalizeSuiteChild(tx: Prisma.TransactionClient, testRunId
   const nextRun = await tx.testRun.create({
     data: {
       testId: targetTestId,
+      definitionBinding:(suiteRun.revisionBindings as Record<string,string>|null)?.[targetTestId],executionSource:suiteRun.executionSource,
       status: 'PENDING',
       environmentId: suiteRun.environmentId,
       scheduleId: suiteRun.scheduleId,
@@ -373,7 +390,8 @@ export async function recoverSuiteRuns() {
     where: { suiteRunId: { not: null }, status: 'PENDING', suiteRun: { status: 'RUNNING' } },
     select: { id: true, testId: true, environmentId: true, workspaceTaskRef:true }
   });
-  for (const run of pending) {
+  const singleInvocations = await prisma.testRun.findMany({where:{executionInvocationId:{not:null},status:"PENDING"},select:{id:true,testId:true,environmentId:true,workspaceTaskRef:true}});
+  for (const run of [...pending,...singleInvocations]) {
     // Generic Workspace recovery is lease-owned by its orchestrator, which
     // verifies current approval and serializes independent suite children.
     const task=run.workspaceTaskRef?await prisma.aiWorkspaceTask.findUnique({where:{id:run.workspaceTaskRef},select:{workflow:true}}):null;

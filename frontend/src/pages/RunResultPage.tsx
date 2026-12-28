@@ -25,6 +25,7 @@ import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import RunStatusBadge from '../components/RunStatusBadge';
+import RunReportButtons from '../components/RunReportButtons';
 import RunStepResultCard from '../components/RunStepResultCard';
 import StatusBadge from '../design-system/StatusBadge';
 import '../components/database-testing.css';
@@ -436,6 +437,7 @@ export default function RunResultPage() {
                     )}
                   </div>
                   {isActive && <Tag color="processing">{t('runResult.livePolling')}</Tag>}
+                  {run&&!isActive&&<RunReportButtons id={run.id} kind="check"/>}
                 </Space>
               </div>
             </Card>

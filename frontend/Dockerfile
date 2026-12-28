@@ -5,6 +5,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY frontend/package.json ./frontend/package.json
 COPY shared/ ./shared/
+COPY examples/ci/ ./examples/ci/
 
 RUN npm ci --workspace=frontend
 

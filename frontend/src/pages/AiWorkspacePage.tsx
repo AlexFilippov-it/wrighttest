@@ -5,13 +5,15 @@ import { useTranslation } from 'react-i18next';
 import {
   cancelWorkspaceTask, confirmWorkspaceTask, createWorkspaceSession, getEnvironments, getProjects, getSecurityEndpoints, getSecurityRules,
   getWorkspaceContext, getWorkspaceSession, getWorkspaceSessions, getWorkspaceTask, startWorkspaceTask, updateWorkspaceSession,
-  previewWorkspaceBootstrap, getWorkspaceBootstrap, confirmWorkspaceBootstrap, revokeWorkspaceConsent, bindProjectDialogueCheck
+  previewWorkspaceBootstrap, getWorkspaceBootstrap, confirmWorkspaceBootstrap, revokeWorkspaceConsent, bindProjectDialogueCheck, getTest
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import WorkspaceDiagnostics from './WorkspaceDiagnostics';
 import { workspaceWantsFailureDiagnosis } from '../utils/workspace-diagnostics';
 import WorkspaceMarkdown from '../components/WorkspaceMarkdown';
 import WorkspacePlanningDraftPanel from './WorkspacePlanningDraft';
+import RecurringScheduleControl from './RecurringScheduleControl';
+import PrivateExecutionPanel from './PrivateExecutionPanel';
 import WorkspaceScheduleActivation from './WorkspaceScheduleActivation';
 import { workspaceCanConfirmPlan, workspaceHasPlanningDraft, workspacePlanningDraft } from '../utils/workspace-planning';
 import { EmptyState, ErrorState, LoadingState, PageHeader, SectionCard, StatusBadge } from '../design-system';
@@ -35,6 +37,7 @@ export default function AiWorkspacePage() {
   const { t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const { isSystemAdmin } = useAuth();
+  const [privateSettings,setPrivateSettings]=useState(false);
   const [bootstrapMode, setBootstrapMode] = useState<'PROJECT' | 'ENVIRONMENT'>();
   const bootstrapId = params.get('bootstrapId') ?? undefined;
   const [projects, setProjects] = useState<ProjectSummary[]>();
@@ -68,7 +71,9 @@ export default function AiWorkspacePage() {
     <PageHeader title={t('aiWorkspace.title')} description={t('aiWorkspace.description')} actions={<Space wrap>
       {isSystemAdmin && <Button onClick={() => setBootstrapMode('PROJECT')}>{t('aiWorkspace.bootstrapProject')}</Button>}
       {canCreateEnvironment && <Button onClick={() => setBootstrapMode('ENVIRONMENT')}>{t('aiWorkspace.bootstrapEnvironment')}</Button>}
+      {currentProject?.currentUserRole==='OWNER'&&projectId&&params.get('environmentId')&&<Button onClick={()=>setPrivateSettings(true)}>{t('ci.privateTitle')}</Button>}
     </Space>} />
+    <Modal open={privateSettings} width={760} title={t('ci.privateTitle')} footer={null} onCancel={()=>setPrivateSettings(false)}>{privateSettings&&projectId&&params.get('environmentId')&&<PrivateExecutionPanel projectId={projectId} environmentId={params.get('environmentId')!}/>}</Modal>
     {projectError ? <ErrorState title={t('aiWorkspace.loadFailed')} onRetry={() => setAttempt(n => n + 1)} retryLabel={t('common.tryAgain')} />
       : !projects ? <LoadingState rows={3} label={t('common.loading')} />
       : !projects.length ? <WorkspaceEntry key={projectId??'no-project'} management={management} projectId={projectId} environmentId={params.get('environmentId')??undefined} runCheckId={params.get('continueCheckId')??undefined} onRun={projectId?id=>setParams({projectId,...(params.get('environmentId')?{environmentId:params.get('environmentId')!}:{}),currentProjectCheckId:id,continueCheckId:id}):undefined} currentCheckId={params.get('currentProjectCheckId')??undefined} onCheckSelected={projectId?id=>setParams(current=>{const next=new URLSearchParams(current);next.set('currentProjectCheckId',id);next.delete('continueCheckId');return next;},{replace:true}):undefined} onAddEnvironment={canCreateEnvironment?()=>setBootstrapMode('ENVIRONMENT'):undefined}/>
@@ -376,7 +381,12 @@ function ScopedWorkspace({ projectId, environmentId, projectName,management }: {
     setBusy(true);
     try {
       const continuation=params.get('continueCheckId')??params.get('currentProjectCheckId');
-      if(continuation&&/(?:запус|выполн|run|execute)/iu.test(consent.prompt))await bindProjectDialogueCheck(projectId,continuation,environmentId);
+      if(continuation&&/(?:запус|выполн|run|execute)/iu.test(consent.prompt)){
+        // Relative project-only drafts need a one-time Environment URL binding.
+        // Already bound or authenticated Checks are not project-only drafts.
+        const check=await getTest(continuation);
+        if(check.projectId===projectId&&!check.environmentId&&!check.useProjectAuthentication&&check.url==='about:blank')await bindProjectDialogueCheck(projectId,continuation,environmentId);
+      }
       let targetSession = session;
       if(targetSession&&!targetSession.providerId&&!context.provider&&providerId){
         targetSession=await updateWorkspaceSession(projectId,environmentId,targetSession.id,providerId);
@@ -522,7 +532,7 @@ function TaskCard({ task, projectId, environmentId, labels, endpointLabels, canM
   const pending = task.status === 'AWAITING_CONFIRMATION';
   const draft = workspacePlanningDraft(task);
   const canConfirm = workspaceCanConfirmPlan(task);
-  const createdScheduleId = task.report?.links.projectId===projectId && task.report.links.environmentId===environmentId && task.plan?.operation?.kind==='CREATE_WORKFLOW' && task.plan.operation.schedule && validId(task.scheduleId ?? task.report.links.scheduleId ?? task.report.scheduleId) ? String(task.scheduleId ?? task.report.links.scheduleId ?? task.report.scheduleId) : undefined;
+  const createdScheduleId = task.report?.links.projectId===projectId && task.report.links.environmentId===environmentId && ((task.plan?.operation?.kind==='CREATE_WORKFLOW' && task.plan.operation.schedule)||task.plan?.operation?.kind==='CREATE_SCHEDULE') && validId(task.scheduleId ?? task.report.links.scheduleId ?? task.report.scheduleId) ? String(task.scheduleId ?? task.report.links.scheduleId ?? task.report.scheduleId) : undefined;
   return <div className="wt-workspace-answer">
     <Space orientation="vertical" size={8} style={vertical}>
       <Space wrap size={6}>{workspaceTaskNeedsClarification(task) ? <Tag color="default">{t('aiWorkspace.needsClarification')}</Tag> : <StatusBadge status={task.status} tone={task.status === 'PARTIAL' ? 'warning' : 'info'} label={t(`aiWorkspace.status.${task.status}`)} />}<Typography.Text type="secondary" style={{fontSize:12}}>{task.modelCalls===0&&task.status!=='PLANNING'?t('aiWorkspace.localOperation'):task.providerName+' · '+task.model}</Typography.Text>{onCollapse && <Button size="small" type="link" onClick={onCollapse}>{t('aiWorkspace.hideResult')}</Button>}</Space>
@@ -575,7 +585,7 @@ function TaskCard({ task, projectId, environmentId, labels, endpointLabels, canM
         {...(/^[A-Z0-9_]{1,60}$/.test(task.errorCode) ? { description: task.errorCode } : {})} />}
       {task.report?.genericResult?.trialOnly===true&&<Alert type="info" message={t('aiWorkspace.trialOnly')}/>}
       {task.report && task.plan?.operation?.kind !== 'CLARIFY' && <ReportCard report={task.report} showSecurity={showSecurity} kind={task.plan?.workflow?.kind} labels={labels} endpointLabels={endpointLabels} />}
-      {createdScheduleId && <WorkspaceScheduleActivation key={createdScheduleId} scheduleId={createdScheduleId} canManage={canManage} />}
+      {createdScheduleId && <><RecurringScheduleControl key={'recurring-'+createdScheduleId} scheduleId={createdScheduleId} canManage={canManage}/><WorkspaceScheduleActivation key={createdScheduleId} scheduleId={createdScheduleId} canManage={canManage} /></>}
       {(checkLink || runLink || links.suite || links.suiteRun || scheduleLink || moreChecks?.length || moreRuns?.length || showSecurity) && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px' }}>
         {checkLink && <Link to={checkLink}>{t('aiWorkspace.openCheck')}</Link>}
         {runLink && <Link to={runLink}>{t('aiWorkspace.openRun')}</Link>}

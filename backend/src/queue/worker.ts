@@ -6,6 +6,9 @@ import { expect } from '@playwright/test';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { assertWorkspaceRunGuard } from '../services/ai-workspace';
+import {nativeDefinitionBinding} from '../services/native-execution';
+import { assertExecutionGuard } from '../services/execution';
+import {pinPrivateTarget} from '../services/private-execution';
 import {shopOrderId,approvedShopDb} from '../services/ai-workspace-shop';
 import {assertGenericResolvedStep,genericRequestBudget,type GenericRunGuard} from '../services/ai-workspace-generic';
 import fs from 'node:fs/promises';
@@ -40,7 +43,7 @@ import {
   resolveAuthStateForExecution
 } from '../services/auth-state';
 import { executeDatabaseStep, openDatabaseConnection, type SqlExecutionSummary, type SqlSession } from '../services/database-connections';
-import { executeHttpRequest, type HttpExecutionSummary } from '../services/http-request';
+import { executeHttpRequest, resolveExecutionHttpAddress, type HttpExecutionSummary } from '../services/http-request';
 import { createPassiveSecurityCollector } from '../services/passive-security-collector';
 import { readPassiveBrowserDetails } from '../utils/passive-browser-details';
 import { captureBrowserValue } from '../services/value-capture';
@@ -203,6 +206,8 @@ type RunStepResult = {
   target: string;
   status: 'passed' | 'failed';
   durationMs: number;
+  startedAt?:number;
+  finishedAt?:number;
   screenshot?: string | null;
   error?: string | null;
   locatorRepairObservation?: LocatorRepairObservation|SmartHealingObservation;
@@ -231,10 +236,15 @@ async function ensureDirectories() {
 
 async function runTest(job: Job<TestJobData>) {
   const { testRunId, testId } = job.data;
-  const runSnapshot = await prisma.testRun.findUnique({ where: { id: testRunId }, include: { suiteRun: { select: { status: true } } } });
+  const runSnapshot = await prisma.testRun.findUnique({ where: { id: testRunId }, include: { suiteRun: { select: { status: true, executionInvocationId:true } } } });
   if (!runSnapshot) throw new Error(`TestRun ${testRunId} not found`);
   if (runSnapshot.status === 'PASSED' || runSnapshot.status === 'FAILED') return;
   const workspaceOwnedRun=Boolean(runSnapshot.workspaceTaskRef);
+  const executionOwnedRun=Boolean(runSnapshot.executionInvocationId||runSnapshot.suiteRun?.executionInvocationId);
+  if(executionOwnedRun&&runSnapshot.status!=='PENDING'){
+    if(runSnapshot.status==='RUNNING')await completeSuiteChild(testRunId,'FAILED',[],{status:'FAILED',failureKind:'UNCERTAIN',error:'Worker lost the execution result; no automatic replay.',finishedAt:new Date()});
+    return;
+  }
   // Ordinary worker retry semantics are unchanged. A Workspace job may have
   // already contacted its approved target: never replay an uncertain run.
   if(workspaceOwnedRun&&runSnapshot.status!=='PENDING')return;
@@ -248,7 +258,7 @@ async function runTest(job: Job<TestJobData>) {
 
   const claimed = await prisma.testRun.updateMany({ where: { id: testRunId, status: 'PENDING' }, data: { status: 'RUNNING' } });
   if (claimed.count === 0) {
-    if(workspaceOwnedRun)return;
+    if(workspaceOwnedRun||executionOwnedRun)return;
     const latest = await prisma.testRun.findUnique({ where: { id: testRunId }, select: { status: true } });
     if (latest?.status !== 'RUNNING') return;
   }
@@ -294,7 +304,10 @@ async function runTest(job: Job<TestJobData>) {
   let traceFilename: string | null = null;
   let traceUnavailableReason: string | null = null;
   let runError: Error | null = null;
-  let omitArtifactsForSecrets = isAuthRefresh || steps.some((step) =>
+  let failureKind:'ASSERTION'|'INFRASTRUCTURE'|'UNCERTAIN' = 'INFRASTRUCTURE';
+  // An initiated write is never blindly replayed, even if a later read fails.
+  let writeMayHaveOccurred=false;
+  let omitArtifactsForSecrets = executionOwnedRun || isAuthRefresh || steps.some((step) =>
     hasArtifactSensitiveStep(step) ||
     (step.action === 'generateData' && (isSecretGeneratorStep(step) || isSecretVariableName(step.saveAs ?? ''))) ||
     (Boolean(step.saveResultAs) && isSecretVariableName(step.saveResultAs ?? ''))
@@ -317,11 +330,12 @@ async function runTest(job: Job<TestJobData>) {
   });
 
   try {
-    const workspaceGuard=workspaceOwnedRun?await assertWorkspaceRunGuard(runSnapshot,steps):false;
+    if(runSnapshot.definitionBinding&&await nativeDefinitionBinding(prisma,test.id,test.projectId,runSnapshot.environmentId)!==runSnapshot.definitionBinding)throw new Error('Approved execution definition changed.');
+    const workspaceGuard=executionOwnedRun?await assertExecutionGuard(runSnapshot,steps):workspaceOwnedRun?await assertWorkspaceRunGuard(runSnapshot,steps):false;
     const generic=typeof workspaceGuard==='object'&&'kind'in workspaceGuard&&workspaceGuard.kind==='GENERIC'?workspaceGuard:null;
     const shop=typeof workspaceGuard==='object'&&!('kind'in workspaceGuard)?workspaceGuard:null;
     const freshGeneric=async():Promise<GenericRunGuard>=>{
-      const latest=await assertWorkspaceRunGuard(runSnapshot,steps);
+      const latest=executionOwnedRun?await assertExecutionGuard(runSnapshot,steps):await assertWorkspaceRunGuard(runSnapshot,steps);
       if(!latest||typeof latest!=='object'||!('kind'in latest)||latest.kind!=='GENERIC')throw new Error('Workspace authorization changed.');
       return latest;
     };
@@ -394,7 +408,9 @@ async function runTest(job: Job<TestJobData>) {
       },1000);isolationPoll.unref();
       genericDeadline=setTimeout(stopIsolated,remaining);genericDeadline.unref();
       await freshGeneric();
-      isolatedRuntime=await launchIsolatedBrowser({origins:[...generic.browserOrigins,...iso.dependencyOrigins],deadlineAt:generic.deadlineAt,
+      const browserTargets=[...generic.browserOrigins,...iso.dependencyOrigins];
+      const privatePins=(executionOwnedRun||generic.workspacePrivateReadOnly)&&generic.privateGrant?await Promise.all(browserTargets.flatMap(origin=>{const target=generic.privateGrant!.web.find(t=>t.origin===origin);return target?[pinPrivateTarget(new URL(origin).hostname,target.addresses).then(p=>({origin,address:p.address}))]:[];})):[];
+      isolatedRuntime=await launchIsolatedBrowser({origins:browserTargets,privatePins,deadlineAt:generic.deadlineAt,
         requestBudget:generic.requestBudget,signal:isolationAbort.signal});
       browser=isolatedRuntime.browser;
       if(isolationAbort.signal.aborted)throw new Error('Isolated Browser authorization was withdrawn.');
@@ -463,6 +479,7 @@ async function runTest(job: Job<TestJobData>) {
             const requestKey=request.method()+' '+new URL(request.url()).href;
             if(mutation&&completedMutations.has(requestKey))throw Error();
             await genericRequestBudget(guard,request.url(),request.method(),'browser',request.resourceType(),async()=>{await freshGeneric();});
+            if(executionOwnedRun&&!['GET','HEAD','OPTIONS'].includes(request.method()))writeMayHaveOccurred=true;
             if(mutation)completedMutations.add(requestKey);
             const response=await route.fetch({maxRedirects:0,maxRetries:0,timeout:Math.max(1,Math.min(guard.timeoutMs,guard.deadlineAt.getTime()-Date.now()))});
             if(response.status()>=300&&response.status()<400&&response.status()!==304)throw Error();
@@ -638,7 +655,7 @@ async function runTest(job: Job<TestJobData>) {
               }
               if(shop&&(!approvedShopDb(connection)||connection.id!==shop.connectionId||connection.updatedAt.toISOString()!==shop.connectionRevision))throw new Error('Synthetic database connection changed.');
               databaseSession = {
-                session: await openDatabaseConnection(connection),
+                session: await openDatabaseConnection(connection,executionOwnedRun?(await freshGeneric()).privateGrant:undefined),
                 name: connection.name,
                 accessMode: connection.accessMode
               };
@@ -672,11 +689,13 @@ async function runTest(job: Job<TestJobData>) {
           }
           case 'httpRequest': {
             if(workspaceOwnedRun)await assertWorkspaceRunGuard(runSnapshot,steps);
+            if(executionOwnedRun)await assertExecutionGuard(runSnapshot,steps);
             const requestStep=generic&&rawStep.http?{...rawStep,http:{...rawStep.http,timeoutMs:Math.max(1,Math.min(rawStep.http.timeoutMs??generic.timeoutMs,generic.timeoutMs,generic.deadlineAt.getTime()-Date.now()))}}:rawStep;
-            const execute=()=>executeHttpRequest(requestStep, variableContext, index, (secret) => resultSecrets.observe(secret), passiveCollector?.observe, passiveCollector?.mayObserve,generic?async(url,method)=>genericRequestBudget(await freshGeneric(),url,method,'http'):undefined);
+            const execute=()=>executeHttpRequest(requestStep, variableContext, index, (secret) => resultSecrets.observe(secret), passiveCollector?.observe, passiveCollector?.mayObserve,generic?async(url,method)=>genericRequestBudget(await freshGeneric(),url,method,'http'):undefined,executionOwnedRun?async url=>resolveExecutionHttpAddress(url,(await freshGeneric()).privateGrant):undefined);
+            if(executionOwnedRun&&requestStep.http&&!['GET','HEAD','OPTIONS'].includes(requestStep.http.method))writeMayHaveOccurred=true;
             const execution=generic?await genericSerial(execute):await execute();
             httpSummary = execution.summary;
-            if (execution.failed) throw new Error(execution.error ?? 'HTTP assertion failed.');
+            if (execution.failed) throw Object.assign(new Error(execution.error ?? 'HTTP assertion failed.'),{wrighttestAssertion:true});
             break;
           }
           case 'goto':
@@ -779,6 +798,8 @@ async function runTest(job: Job<TestJobData>) {
             throw new Error(`Unsupported action: ${step.action}`);
         }
       } catch (error) {
+        const typed=error as {matcherResult?:unknown;wrighttestAssertion?:boolean;databaseSummary?:SqlExecutionSummary}|null;
+        if(typed&&(typed.matcherResult||typed.wrighttestAssertion||typed.databaseSummary?.assertion?.passed===false))failureKind='ASSERTION';
         const message = error instanceof Error ? error.message : String(error);
         stepError = error instanceof VariableEngineError
           ? error
@@ -788,7 +809,7 @@ async function runTest(job: Job<TestJobData>) {
       } finally {
         let screenshot: string | null = null;
         if(shop&&blockedShopTraffic&&!stepError)stepError=new Error('Unapproved synthetic shop request was blocked.');
-        if(generic&&blockedGenericTraffic&&!stepError)stepError=new Error('Unapproved Workspace browser traffic was blocked.');
+        if(generic&&blockedGenericTraffic){failureKind='INFRASTRUCTURE';if(!stepError)stepError=new Error('Unapproved Workspace browser traffic was blocked.');}
         if (!omitArtifactsForSecrets && !['executeSql', 'assertDatabaseResult', 'httpRequest'].includes(step.action)) {
           const screenshotName = `${testRunId}_${artifactAttempt}_step${index + 1}${stepError ? '_failed' : ''}.png`;
           const screenshotPath = path.join(SCREENSHOTS_DIR, screenshotName);
@@ -829,6 +850,7 @@ async function runTest(job: Job<TestJobData>) {
           target: sanitizeRunDiagnostic(getStepTarget(rawStep)) as string,
           status: stepError ? 'failed' : 'passed',
           durationMs: Date.now() - stepStartedAt,
+          startedAt:stepStartedAt, finishedAt:Date.now(),
           screenshot,
           error: stepError?.message ?? null,
           ...(locatorRepairObservation ? { locatorRepairObservation } : {}),
@@ -964,13 +986,14 @@ async function runTest(job: Job<TestJobData>) {
   if(optionalTelemetryBlocked&&stepResults.length)stepResults[stepResults.length-1].optionalTelemetryBlocked=optionalTelemetryBlocked;
   const completionData = {
       status: runError ? 'FAILED' : 'PASSED',
+      failureKind: runError ? (executionOwnedRun&&writeMayHaveOccurred&&failureKind!=='ASSERTION'?'UNCERTAIN':failureKind) : null,
       finishedAt: new Date(),
       durationMs: Date.now() - startedAt,
       currentStep: runError ? currentStep : steps.length,
       totalSteps: steps.length,
       screenshots,
       stepResults: JSON.parse(JSON.stringify(resultSecrets.stepResults(stepResults))) as Prisma.InputJsonValue,
-      error: runError ? runError.message : null,
+      error: runError ? (executionOwnedRun?(failureKind==='ASSERTION'?'Recorded assertion failed.':'Execution failed; consult authorized structured results.'):runError.message) : null,
       tracePath: traceFilename,
       traceUnavailableReason
     } as const;
@@ -988,7 +1011,7 @@ async function runTest(job: Job<TestJobData>) {
   });
 
   if (runError) {
-    throw runError;
+    throw executionOwnedRun?new Error('Scoped execution failed.'):runError;
   }
 }
 

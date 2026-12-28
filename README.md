@@ -14,6 +14,7 @@ Create, run, and maintain browser, API, and database tests through a visual edit
 
 ## Features
 
+- **Production Workflows (v0.6.0 release candidate):** revision-bound CI tokens, native execution API, lightweight CLI, JUnit and native Allure results, GitHub/GitLab templates, exact private-environment grants, logical SQL bindings and explicitly approved read-only recurring Suites. [CI guide](docs/ci-execution.md).
 - **AI Workspace & natural-language testing:** create a project or draft a Check, refine existing steps, review the plan, and run reusable Checks and Suites after human approval.
 - **Smart Element Discovery & locator repair:** inspect authorized pages, choose observed semantic locators, and review a targeted repair based on failure evidence without weakening business assertions. External browser discovery uses an optional isolated Compose profile; [runtime requirements](docs/ai-workspace.md#3-browser-exploration-and-execution).
 - **Browser, API & database testing:** visual Playwright steps, HTTP requests and assertions, bound SQL checks for PostgreSQL, MySQL and Supabase PostgreSQL; typed variables and sequential Suite handoff.
@@ -22,6 +23,14 @@ Create, run, and maintain browser, API, and database tests through a visual edit
 - **Test suites, scheduling & reporting:** reusable groups, run history, step-level results, eligible screenshots and traces, and Telegram/Slack failure notifications.
 - **MCP integration:** local stdio adapter for ordinary project workflows, plus a separate two-tool read-only Security profile.
 - **Self-hosted deployment & access control:** Docker-first setup, project roles, encrypted stored credentials, optional reusable authentication state for ordinary approved workflows, English and Russian UI, administrator-managed language packs.
+
+<p align="center">
+  <img src="./docs/release/v0.6.0/screenshots/ci-settings.png" alt="Project CI/CD configuration for a synthetic private Suite; token value is not displayed" width="100%" />
+</p>
+
+<p align="center">
+  <img src="./docs/release/v0.6.0/screenshots/private-suite-run.png" alt="Native run details showing three passing synthetic private Browser, API and SQL Checks and report downloads" width="100%" />
+</p>
 
 <p align="center">
   <img src="./docs/release/v0.5.0/screenshots/ai-workspace.png" alt="WrightTest AI Workspace with an English search request, GPT-6 Luna and four passed steps in a synthetic demo project" width="100%" />
@@ -45,9 +54,14 @@ These are different kinds of tools: WrightTest is a self-hosted application, Cyp
 | API testing | Native HTTP steps, assertions and captures | Built-in `cy.request` (not inside `cy.prompt`) | Custom scripts/plugins | Built-in API request fixture |
 | SQL database assertions | Native parameterized SQL steps | Custom Node task + database driver | External tooling/plugin | Custom code/fixtures + database driver |
 | Passive security analysis | Scoped observations, rules, findings, optional AI advice | Custom checks; integrated passive findings not documented | No built-in workflow documented | Headers/TLS data; custom checks |
+| Saved CI quality gate | Scoped native API + CLI, JUnit and Allure results (0.6.0 RC; external gates pending) | CLI and CI integrations | External command-line tooling | CLI and CI integrations; built-in JUnit reporter |
 | MCP integration | Local project API adapter; separate Security-read profile | Official Cloud MCP for recorded-run context | No official IDE MCP documented | Official browser MCP |
 
 Sources and scope as of 25 December 2026: Cypress [AI test generation](https://docs.cypress.io/app/guides/ai-test-generation), [prompt limits](https://docs.cypress.io/api/commands/prompt#limitations), [API testing](https://docs.cypress.io/app/guides/api-testing), [custom tasks](https://docs.cypress.io/api/commands/task), and [Cloud MCP](https://docs.cypress.io/cloud/integrations/cloud-mcp); Selenium IDE [recorder](https://www.selenium.dev/selenium-ide/), [commands](https://www.selenium.dev/selenium-ide/docs/en/api/commands), and [plugins](https://www.selenium.dev/selenium-ide/docs/en/plugins/adding-commands); Playwright [Test Agents](https://playwright.dev/docs/test-agents), [MCP](https://playwright.dev/docs/getting-started-mcp), [API testing](https://playwright.dev/docs/api-testing), [fixtures](https://playwright.dev/docs/test-fixtures), and [response security details](https://playwright.dev/docs/api/class-response#response-security-details).
+
+## Run in CI/CD
+
+Configure a saved Check or Suite and Environment under Project → CI/CD, create a scoped Owner-approved token and build the local CLI tarball. Pass the server API URL and token through protected runner variables. Use the actual deployed SHA, a stable invocation key, and a requested report directory. The final CLI exit code gates the job; no model is needed. See [CLI and CI templates](docs/ci-execution.md), [private environments](docs/private-environments.md), [recurring execution](docs/recurring-execution.md) and [0.6.0 candidate acceptance](docs/release/v0.6.0/acceptance.md). The local v0.6.0 candidate is unpublished. Native Linux amd64 Compose acceptance passed on the authorized synthetic test host; the actual hosted GitHub/GitLab positive and negative pipeline gates are explicitly deferred to the consolidated pre-publication acceptance. No hosted CI result is implied by these screenshots or local tests.
 
 ## Quick Start
 
@@ -72,9 +86,9 @@ docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d --wait
 ```
 
-Images: [backend](https://hub.docker.com/r/sacha1bu/wrighttest-backend), [frontend](https://hub.docker.com/r/sacha1bu/wrighttest-frontend), [noVNC](https://hub.docker.com/r/sacha1bu/wrighttest-novnc). Published application images currently target `linux/amd64`; Apple Silicon requires emulation. The v0.5.0 release candidate does not imply a published v0.5.0 image or tag. Use the [installation guide](docs/installation.md) for host setup, backup and migration guidance.
+Images: [backend](https://hub.docker.com/r/sacha1bu/wrighttest-backend), [frontend](https://hub.docker.com/r/sacha1bu/wrighttest-frontend), [noVNC](https://hub.docker.com/r/sacha1bu/wrighttest-novnc), optional [isolated Browser](https://hub.docker.com/r/sacha1bu/wrighttest-isolated-browser) and [gateway](https://hub.docker.com/r/sacha1bu/wrighttest-isolated-gateway). The published v0.5.0 application components target `linux/amd64`; the two isolated runtime images also support `linux/arm64`. Apple Silicon uses emulation for the ordinary components. Pin the verified published `0.5.0` tag and matching Compose/seccomp files; **v0.6.0 is a source-built local candidate, not an available registry tag or npm release**. See the [installation guide](docs/installation.md).
 
-**Optional AI:** sign in as system administrator and configure an OpenAI-compatible provider in **System → AI Providers**. No bundled model or AI account is required for ordinary manual Checks; a provider is needed for model-backed assistance. Network exploration/execution requires independently approved scope. The external isolated-browser path is a separate, OFF-by-default Compose profile with a successful native Linux amd64 sandbox probe. Releases require passing full native Compose and hosted CI validation. See the [installation procedure](docs/installation.md#optional-isolated-browser-profile-v050-candidate) and [AI Workspace scope](docs/ai-workspace.md).
+**Optional AI:** sign in as system administrator and configure an OpenAI-compatible provider in **System → AI Providers**. No bundled model or AI account is required for ordinary manual Checks; a provider is needed for model-backed assistance. Network exploration/execution requires independently approved scope. The external isolated-browser path is a separate, OFF-by-default Compose profile with successful targeted native Linux amd64 clean Compose and private Suite acceptance for this candidate. Releases still require the exact matching revision’s native Compose and hosted CI validation. See the [installation procedure](docs/installation.md#optional-isolated-browser-profile) and [AI Workspace scope](docs/ai-workspace.md).
 
 ## Architecture
 
@@ -99,7 +113,7 @@ Stack: React, TypeScript, Vite, Ant Design; Fastify, Prisma/PostgreSQL, BullMQ/R
 
 ## MCP Server
 
-Use the [local stdio MCP server](docs/mcp-server.md) from a compatible external AI client. Ordinary mode exposes 32 authorized project/workflow tools; the separate, expiring Security-read token exposes only two scoped read tools. It has no direct database access, remote MCP endpoint, or provider-management permission. External MCP workflows are separate from the integrated AI Workspace.
+Use the [local stdio MCP server](docs/mcp-server.md) from a compatible external AI client. Ordinary mode exposes 32 authorized project/workflow tools; the separate, expiring Security-read token exposes only two scoped read tools. The new CI token is a different credential for the versioned execution API and is not an MCP credential. It has no direct database access, remote MCP endpoint, or provider-management permission. External MCP workflows are separate from the integrated AI Workspace.
 
 ## Documentation
 
@@ -107,11 +121,12 @@ Use the [local stdio MCP server](docs/mcp-server.md) from a compatible external 
 - [Passive Security Analysis](docs/security-analysis.md) · [deployment security](docs/security.md)
 - [API testing](docs/api-testing.md) · [database testing](docs/database-testing.md)
 - [Visual editor, record, export and schedules](docs/user-guide.md)
-- [Product Tour](docs/product-tour.md) · [v0.5.0 release notes](docs/release/v0.5.0/release-notes.md)
+- [Production Workflows release notes](docs/release/v0.6.0/release-notes.md) · [local acceptance](docs/release/v0.6.0/acceptance.md) · [release history v0.5.0](docs/release/v0.5.0/release-notes.md)
+- [Product Tour](docs/product-tour.md) · [CI/CLI](docs/ci-execution.md) · [private environments](docs/private-environments.md) · [recurring execution](docs/recurring-execution.md)
 
 ## Roadmap
 
-Priority areas: broaden supported isolated-browser deployment options and verification; improve discovery and repair coverage without weakening assertions; extend reporting and CLI integrations; network mocking; Allure / TestIT integration. These are directions, not release dates or promised functionality.
+Priority areas: broaden supported isolated-browser deployment options and verification; improve discovery and repair coverage without weakening assertions; extend reporting and CLI integrations after the hosted quality gates; network mocking; expanded report integrations such as TestIT. These are directions, not release dates or promised functionality.
 
 ## License
 

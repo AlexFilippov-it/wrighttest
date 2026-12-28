@@ -1,6 +1,6 @@
 # WrightTest Docker Images
 
-WrightTest is a low-code UI test automation platform powered by Playwright.
+WrightTest is a self-hosted Browser/API/SQL test automation platform powered by Playwright. This repository draft is not a registry update: the local v0.6.0 Production Workflows candidate has not been published.
 
 - Website: https://wrighttest.com
 - GitHub repository: https://github.com/AlexFilippov-it/wrighttest
@@ -11,10 +11,11 @@ WrightTest is published as a multi-container stack:
 - `sacha1bu/wrighttest-backend` - API, scheduler, BullMQ worker, and Playwright runner.
 - `sacha1bu/wrighttest-frontend` - React web UI served by nginx.
 - `sacha1bu/wrighttest-novnc` - noVNC desktop bridge for headed browser recording.
+- `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway` - optional OFF-by-default isolated Browser profile.
 - `postgres:16-alpine` - official PostgreSQL image.
 - `redis:7-alpine` - official Redis image.
 
-WrightTest application images currently target `linux/amd64`. Apple Silicon hosts require Docker emulation.
+The ordinary published v0.5.0 application images target `linux/amd64`; the optional isolated runtime images are amd64/arm64. Apple Silicon hosts require emulation for the ordinary components. Pin the verified published 0.5.0 tags and matching installation/seccomp files. The 0.6.0 candidate must be source-built until its separate publish approval; see [installation](installation.md).
 
 ## Run From Docker Hub
 
@@ -23,7 +24,8 @@ git clone https://github.com/AlexFilippov-it/wrighttest.git
 cd wrighttest
 
 cp .env.example .env
-# Set JWT_SECRET to a long random string.
+# Set unique JWT_SECRET, ADMIN_PASSWORD, POSTGRES_PASSWORD and DATABASE_CREDENTIALS_ENCRYPTION_KEY.
+# Set WRIGHTTEST_IMAGE_TAG to a verified published version (for example 0.5.0).
 
 docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d
@@ -40,9 +42,12 @@ Open:
 Set these values in `.env` before starting:
 
 ```env
-JWT_SECRET=replace-with-a-long-random-string
+JWT_SECRET=<unique-long-random-secret>
 ADMIN_EMAIL=admin@wrighttest.app
-ADMIN_PASSWORD=change-me
+ADMIN_PASSWORD=<unique-strong-password>
+POSTGRES_PASSWORD=<unique-long-random-secret>
+DATABASE_CREDENTIALS_ENCRYPTION_KEY=<unique-64-hexadecimal-character-key>
+WRIGHTTEST_IMAGE_TAG=0.5.0
 VITE_BACKEND_URL=http://localhost:3000
 VITE_NOVNC_URL=http://localhost:6080
 ```

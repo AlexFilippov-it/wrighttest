@@ -2,6 +2,8 @@ import prisma from '../prisma';
 import { decryptProjectVariableValue, decryptRunVariablesSnapshot, encryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import { generateTestDataValue } from '../services/test-data-generators';
 import { testQueue } from './queue';
+import {nativeDefinitionBinding} from '../services/native-execution';
+import {resolveLogicalDatabaseBindings} from '../services/database-bindings';
 import { expandSharedBlockReferences } from '../services/shared-blocks';
 
 type QueueableRun = {
@@ -34,11 +36,13 @@ export async function prepareRunVariableSnapshot(runId: string) {
   if (run.environmentId && run.environment?.projectId !== run.test.projectId) {
     throw new Error('Environment not found in this project.');
   }
+  if(run.definitionBinding&&await nativeDefinitionBinding(prisma,run.testId,run.test.projectId,run.environmentId)!==run.definitionBinding)throw new Error('Approved execution definition changed before enqueue.');
   if (!run.stepsSnapshot) {
     const rawSteps = Array.isArray(run.test.steps) ? run.test.steps as Array<Record<string, unknown>> : [];
     const refs = rawSteps.filter((step) => step.action === 'sharedBlockRef').map((step) => step.sharedBlockId).filter((id): id is string => typeof id === 'string');
     const blocks = refs.length ? await prisma.sharedBlock.findMany({ where: { id: { in: refs }, projectId: run.test.projectId } }) : [];
-    const { steps: expanded, groups } = expandSharedBlockReferences(rawSteps, blocks);
+    const { steps: expandedRaw, groups } = expandSharedBlockReferences(rawSteps, blocks);
+    const {steps:expanded}=await resolveLogicalDatabaseBindings(prisma,run.test.projectId,run.environmentId,expandedRaw);
     const connectionIds = [...new Set(expanded.flatMap((step) => step && typeof step === 'object' && 'databaseConnectionId' in step && typeof (step as { databaseConnectionId: unknown }).databaseConnectionId === 'string' ? [(step as { databaseConnectionId: string }).databaseConnectionId] : []))];
     if (connectionIds.length) {
       const owned = await prisma.databaseConnection.count({ where: { projectId: run.test.projectId, id: { in: connectionIds } } });

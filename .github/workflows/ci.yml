@@ -45,6 +45,7 @@ jobs:
           cache: npm
 
       - run: npm ci
+      - run: npm run version:check
       - run: npm exec -w backend prisma generate
       - run: npm exec -w backend prisma validate
       - run: npm exec -w backend prisma migrate deploy
@@ -56,5 +57,7 @@ jobs:
       - run: npm run test:e2e:typecheck
       - run: npm run build -w frontend
       - run: npm run build -w mcp-server
+      - run: npm run build -w cli
+      - run: node cli/dist/index.js --version
       - run: npm test -w mcp-server
       - run: npm run test:unit:isolated -w backend

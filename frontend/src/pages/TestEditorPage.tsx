@@ -115,7 +115,7 @@ function buildStepIssue(fields: Omit<StepIssue, 'message'>): StepIssue | null {
 
 function validateRequiredStepFields(step: Step, t: (key: string) => string): StepIssue | null {
   if (step.action === 'executeSql' || step.action === 'assertDatabaseResult') {
-    if (!step.databaseConnectionId) return { message: t('connections.validation.connectionRequired') };
+    if (Boolean(step.databaseConnectionId)===Boolean(step.databaseConnectionName)) return { message: t('connections.validation.connectionRequired') };
     if (!step.sql?.trim()) return { message: t('connections.validation.queryRequired') };
     if (step.action === 'assertDatabaseResult' && !step.assertion) return { message: t('connections.validation.assertionRequired') };
     if (step.assertion) {

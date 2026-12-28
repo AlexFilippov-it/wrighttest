@@ -879,8 +879,9 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                           <Text type="secondary">{t(`connections.provider.${connection.provider}`)} · {t(`connections.mode.${connection.accessMode}`)}</Text>
                         </div>
                       }))}
-                      onChange={(databaseConnectionId) => updateStep(index, { databaseConnectionId })}
+                      onChange={(databaseConnectionId) => updateStep(index, { databaseConnectionId,databaseConnectionName:undefined })}
                     />}
+                  <Text type="secondary">{t('ci.logicalName')}</Text><Input aria-label={t('ci.logicalName')} value={step.databaseConnectionName??''} disabled={readOnly} placeholder={t('ci.logicalName')} onChange={e=>updateStep(index,{databaseConnectionName:e.target.value||undefined,databaseConnectionId:undefined})}/>
                   {step.databaseConnectionId && !databaseConnections.some((connection) => connection.id === step.databaseConnectionId) && (
                     <Alert type="warning" showIcon title={t('connections.missingConnection')} />
                   )}

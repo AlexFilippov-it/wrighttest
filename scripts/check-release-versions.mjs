@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (file) => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+const json = (file) => JSON.parse(read(file));
+const root = json('package.json');
+const lock = json('package-lock.json');
+const version = root.version;
+assert.match(version, /^\d+\.\d+\.\d+$/);
+assert.equal(lock.version, version, 'root package-lock version');
+for (const workspace of ['', ...root.workspaces]) {
+  const relative = workspace ? workspace + '/package.json' : 'package.json';
+  assert.equal(json(relative).version, version, relative + ' version');
+  assert.equal(lock.packages[workspace]?.version, version, relative + ' lock version');
+}
+
+const quote = String.raw`['"]`;
+const escapedVersion = version.replaceAll('.', String.raw`\.`);
+const runtime = [
+  ['cli/src/index.ts', new RegExp(String.raw`\bconst\s+version\s*=\s*` + quote + escapedVersion + quote)],
+  ['backend/src/routes/executions.ts', new RegExp(String.raw`\bversion\s*:\s*` + quote + escapedVersion + quote)],
+  ['mcp-server/src/index.ts', new RegExp(String.raw`\bversion\s*:\s*` + quote + escapedVersion + quote)]
+];
+for (const [file, pattern] of runtime) assert.match(read(file), pattern, file + ' advertised version');
+
+for (const file of ['examples/ci/github-wrighttest.yml', 'examples/ci/gitlab-wrighttest.yml']) {
+  assert.match(read(file), new RegExp(String.raw`@wrighttest/cli@` + escapedVersion + String.raw`(?:\s|$)`), file + ' pinned CLI');
+}
+
+console.log('WrightTest version consistency: ' + version + ' (five manifests, lock, three runtime advertisements, two CI templates)');

@@ -1,5 +1,14 @@
 # Known Release Limitations
 
+## v0.6.0 — Production Workflows candidate
+
+- Local native Linux amd64 and mixed-platform Compose smoke, private Browser → HTTP → SQL Suite, CLI and actual JUnit/Allure exports passed; this is targeted acceptance, not full hosted release validation.
+- Actual GitHub/GitLab positive and negative pipeline scenarios are NOT VERIFIED and explicitly deferred to the consolidated pre-publication gate. The latest real-model private Discovery and chat-to-schedule status is in [v0.6.0 acceptance](v0.6.0/acceptance.md).
+- Private execution remains exact operator-pinned plus Owner-approved, isolated Browser HTTPS/IPv4, no fallback on isolation failure. Recurring execution is read-only; approved synthetic writes cannot be automatically replayed after an uncertain result.
+- No comprehensive independent security audit, production deployment, registry release or external push is claimed. See [release notes](v0.6.0/release-notes.md).
+
+## Historical v0.4.0 baseline
+
 - User screenshots and Playwright traces require scoped, expiring artifact tickets bound to user/project/run/kind; current project membership is checked on retrieval. A ticket remains a temporary bearer capability and must not be persisted or logged. Final Compose smoke verified screenshot retrieval (HTTP 200), trace range retrieval (HTTP 206), and Trace Viewer rendering. The full ticket lifecycle/security matrix (expiry, revocation, altered identifiers, cache/referrer/log handling) remains unverified.
 - The production dependency audit reports 3 Moderate advisories through `@fastify/static@10.1.3` → `glob@13.0.7` → `minimatch@10.2.6`, with 0 High. The current runtime baseline is Node 20, while the candidate fixed static package chain declares Node >=22. Do not force an engine-incompatible upgrade; reassess after a deliberate runtime baseline change.
 - HTTP Request blocks private/VPC destinations unless an administrator configures the server-side exact-host allowlist. Project users cannot relax that global policy. A pinned-DNS regression was fixed for Node's `all:true` callback contract; broader DNS rebinding/redirect integration remains a security gate.

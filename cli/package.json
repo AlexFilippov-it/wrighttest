@@ -1,0 +1,25 @@
+{
+  "name": "@wrighttest/cli",
+  "version": "0.6.0",
+  "description": "Scoped WrightTest execution client for CI/CD",
+  "type": "module",
+  "bin": {
+    "wrighttest": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

@@ -1,3 +1,4 @@
+import {pinPrivateTarget,type PrivateGrant} from './private-execution';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import ipaddr from 'ipaddr.js';
@@ -101,8 +102,9 @@ function friendlyDatabaseError(error: unknown) {
   return new Error('Database operation failed. Check database availability and permissions.');
 }
 
-export async function openDatabaseConnection(connection: DbConnection) {
-  const resolved = await resolvePublicAddress(connection.host);
+export async function openDatabaseConnection(connection: DbConnection,privateGrant?:PrivateGrant|null) {
+  const pin=privateGrant?.sql.find(t=>t.connectionId===connection.id&&t.host===connection.host.trim().toLowerCase().replace(/^\[|\]$/g,'').replace(/\.$/,'')&&t.port===connection.port);
+  const resolved = pin?{...await pinPrivateTarget(connection.host,pin.addresses),servername:ipaddr.isValid(connection.host)?undefined:connection.host}:await resolvePublicAddress(connection.host);
   const password = decryptDatabasePassword(connection.encryptedCredentials);
   const provider = connection.provider === 'MYSQL' ? 'MYSQL' : 'POSTGRESQL';
 

@@ -10,6 +10,8 @@ node_modules/
 frontend/dist/
 backend/dist/
 mcp-server/dist/
+cli/dist/
+*.tgz
 
 # Artifacts (generated at runtime)
 backend/screenshots/

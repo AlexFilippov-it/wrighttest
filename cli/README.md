@@ -1,0 +1,3 @@
+# WrightTest CLI 0.6.0 (release candidate)
+
+Scoped client for WrightTest API v1. Install the trusted locally built tarball until publication is explicitly approved. Node 20+; no browser, database or LLM on the CI machine. See repository `docs/ci-execution.md` for exact commands, exit codes and security boundaries. Use a single Owner-approved CI token per environment and revision, never a personal administrator credential. Hosted GitHub/GitLab template acceptance is deferred to the consolidated pre-publication gate; local CLI and report acceptance does not imply hosted completion. License: the accompanying WrightTest LICENSE.

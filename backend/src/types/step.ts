@@ -67,6 +67,7 @@ export interface Step {
   value?: string;
   expected?: string;
   databaseConnectionId?: string;
+  databaseConnectionName?: string;
   sql?: string;
   parameters?: Record<string, string | number | boolean | null>;
   assertion?: {

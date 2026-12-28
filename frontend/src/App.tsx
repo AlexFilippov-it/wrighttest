@@ -10,6 +10,7 @@ import AppShell from './shell/AppShell';
 import ProjectShell from './shell/ProjectShell';
 import { loadInstanceLocale } from './localization/i18n';
 
+const CiPage = lazy(() => import('./pages/CiPage'));
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
@@ -88,6 +89,7 @@ function LocalizedRoutes() {
             <Route path="variables" element={<ProjectVariablesPage />} />
             <Route path="authentication" element={<ProjectPage />} />
             <Route path="connections" element={<ConnectionsPage />} />
+            <Route path="ci" element={<CiPage />} />
             <Route path="security" element={<SecurityPage />} />
             <Route path="alerts" element={<ProjectPage />} />
             <Route path="notifications" element={<LegacyNotificationsRedirect />} />

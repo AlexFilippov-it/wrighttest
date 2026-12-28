@@ -1,0 +1,41 @@
+# Include this file in the CLIENT pipeline after a trusted staging deploy.
+# The tagged trusted shell/Docker runner must provide Node 22, Java 17 and curl.
+# Use masked/protected WRIGHTTEST_TOKEN and protected project variables.
+wrighttest:
+  stage: test
+  tags: [wrighttest-trusted]
+  needs:
+    - job: deploy_staging
+      artifacts: true
+  timeout: 25m
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID != $CI_PROJECT_ID'
+      when: never
+    - if: '$CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_PROJECT_ID == $CI_PROJECT_ID'
+      when: manual
+      allow_failure: false
+    - when: never
+  script:
+    - |
+      set -eu
+      test -n "${STAGING_VERSION_URL:-}" && test -n "${DEPLOYED_SHA:-}"
+      curl --fail --silent --show-error --proto '=https' --max-time 15 "$STAGING_VERSION_URL" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{if(JSON.parse(s).commit!==process.env.DEPLOYED_SHA)process.exit(2)})'
+      npm install --global @wrighttest/cli@0.6.0
+      result=0
+      wrighttest run suite --project "$WRIGHTTEST_PROJECT" --environment "$WRIGHTTEST_ENVIRONMENT" --suite "$WRIGHTTEST_SUITE" --wait --timeout 900 --commit "$DEPLOYED_SHA" --ref "$CI_COMMIT_REF_NAME" --provider gitlab --pipeline "$CI_PIPELINE_ID" --job "$CI_JOB_NAME" --job-url "$CI_PIPELINE_URL" --idempotency-key "gl-$CI_PIPELINE_ID-$CI_JOB_NAME" --report-dir ./wrighttest-results || result=$?
+      if test -f wrighttest-results/summary.json; then
+        npm exec --yes --package=allure-commandline@2.34.0 -- allure generate ./wrighttest-results/allure-results --clean -o ./allure-report || result=2
+      else
+        result=2
+      fi
+      exit "$result"
+  artifacts:
+    when: always
+    expire_in: 7 days
+    access: developer
+    reports:
+      junit: wrighttest-results/junit.xml
+    paths:
+      - wrighttest-results/
+      - allure-report/

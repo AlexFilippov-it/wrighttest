@@ -51,6 +51,7 @@ model ApiToken {
   expiresAt   DateTime?
   revokedAt   DateTime?
   profile     String    @default("GENERAL")
+  ciScope     Json?
   securityProjectId String?
   securityEnvironmentId String?
   securityEnvironment Environment? @relation(fields:[securityProjectId,securityEnvironmentId], references:[projectId,id], onDelete:Cascade, onUpdate:Restrict)
@@ -104,6 +105,10 @@ model TestRun {
   status                 RunStatus         @default(PENDING)
   runMode                RunMode           @default(NORMAL)
   workspaceTaskRef       String?
+  executionInvocationId  String? @unique
+  failureKind            String?
+  definitionBinding      String?
+  executionSource        String?
   startedAt              DateTime          @default(now())
   finishedAt             DateTime?
   durationMs             Int?
@@ -207,6 +212,9 @@ model Suite {
 
 model SuiteRun {
   workspaceTaskRef String?
+  executionInvocationId String? @unique
+  revisionBindings Json?
+  executionSource String?
   id               String             @id @default(cuid())
   suiteId          String?
   projectId        String
@@ -270,6 +278,8 @@ model Environment {
   authStates ProjectAuthState[]
   securityConfiguration SecurityConfiguration?
   browserIsolationConfiguration BrowserIsolationConfiguration?
+  privateExecutionConfiguration PrivateExecutionConfiguration?
+  databaseBindings EnvironmentDatabaseBinding[]
   securityEndpoints SecurityEndpoint[]
   securityReadTokens ApiToken[]
   securityAiAnalyses SecurityAiAnalysis[]
@@ -459,6 +469,8 @@ model DatabaseConnection {
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
+  environmentBindings EnvironmentDatabaseBinding[]
+  @@unique([projectId,id])
   @@index([projectId])
 }
 
@@ -762,4 +774,62 @@ model AiWorkspaceLocatorRepair {
   rolledBackAt DateTime?
   @@index([projectId,environmentId,checkId,createdAt],map:"AiWorkspaceLocatorRepair_scope_check_created_idx")
   @@index([sourceRunId,actorId])
+}
+
+// A token-scoped invocation is durably associated with one native run. It
+// contains only approved identity, revision digests and sanitized CI context.
+model ExecutionInvocation {
+  id             String   @id @default(cuid())
+  tokenId        String
+  actorId        String
+  projectId      String
+  environmentId  String
+  kind           String
+  targetId       String
+  idempotencyKey String
+  payloadHash    String
+  binding        String
+  scopeRevision  Int
+  metadata       Json
+  cancelledAt    DateTime?
+  createdAt      DateTime @default(now())
+  @@unique([tokenId, idempotencyKey])
+  @@index([projectId, environmentId, targetId])
+}
+
+model ExecutionAudit {
+  id          String   @id @default(cuid())
+  projectId   String
+  actorId     String
+  action      String
+  targetId    String
+  createdAt   DateTime @default(now())
+  @@index([projectId, createdAt])
+}
+
+model PrivateExecutionConfiguration {
+  projectId String
+  environmentId String
+  enabled Boolean @default(false)
+  origins String[] @default([])
+  connectionIds String[] @default([])
+  allowSavedAuthentication Boolean @default(false)
+  expiresAt DateTime?
+  revision Int @default(1)
+  updatedById String
+  updatedAt DateTime @updatedAt
+  environment Environment @relation(fields:[projectId,environmentId],references:[projectId,id],onDelete:Cascade,onUpdate:Restrict)
+  @@id([projectId,environmentId])
+}
+
+model EnvironmentDatabaseBinding {
+  projectId String
+  environmentId String
+  logicalName String
+  connectionId String
+  updatedAt DateTime @updatedAt
+  environment Environment @relation(fields:[projectId,environmentId],references:[projectId,id],onDelete:Cascade,onUpdate:Restrict)
+  connection DatabaseConnection @relation(fields:[projectId,connectionId],references:[projectId,id],onDelete:Cascade,onUpdate:Restrict)
+  @@id([projectId,environmentId,logicalName])
+  @@index([connectionId])
 }

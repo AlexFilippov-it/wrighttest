@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { cancelSuiteRun, getSuiteRun } from '../api/client';
 import type { SuiteRun } from '../types';
 import { PageHeader, StatusBadge } from '../design-system';
+import RunReportButtons from '../components/RunReportButtons';
 import { useProjectShell } from '../shell/ProjectShellContext';
 
 export default function SuiteRunResultPage() {
@@ -106,6 +107,7 @@ export default function SuiteRunResultPage() {
         </Descriptions>
         {run.error ? <Alert style={{ marginTop: 16 }} type="error" showIcon message={run.error} /> : null}
       </Card>
+      {!["PENDING","RUNNING"].includes(run.status)&&<RunReportButtons id={run.id} kind="suite"/>}
       <Card className="wt-content-surface" title={t('suiteRun.checkResults')}>
         <div className="wt-suite-run-desktop-table"><Table
           rowKey="id"

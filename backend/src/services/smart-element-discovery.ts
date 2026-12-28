@@ -61,18 +61,20 @@ async function readFrame(frame:Frame):Promise<Raw[]>{
  // Only this trusted, fixed collector source is serialized, never a user/model expression.
  return frame.evaluate('(()=>{const __name=(fn)=>fn;return ('+readDom.toString()+')();})()');
 }
-export async function collectDiscoverySnapshot(page:Page,primary:string,revision:number,hint=''):Promise<DiscoverySnapshot>{
+export async function collectDiscoverySnapshot(page:Page,primary:string,revision:number,hint='',authenticated=false):Promise<DiscoverySnapshot>{
  if(new URL(page.url()).origin!==primary)throw bad();
  const candidates:DiscoveryCandidate[]=[];const selectors=new Set<string>();
  for(const frame of page.frames().slice(0,8)){
   if(candidates.length>=60)break;let frames:SmartLocator['frames'];
   try{if(new URL(frame.url()).origin!==primary)continue;const path=await framePath(frame,primary);if(path===null)continue;frames=path;}catch{continue;}
-  const rawElements=await readFrame(frame);const query=hint.normalize('NFC').toLocaleLowerCase();const words=query.match(/[\p{L}\p{N}]{4,}/gu)??[];
+  const rawElements=await readFrame(frame);const query=hint.normalize('NFC').toLocaleLowerCase();
+  const grounded=(label:unknown):label is string=>safeDiscoveryLabel(label)&&(!authenticated||query.includes(label.normalize('NFC').toLocaleLowerCase()));
+  if(authenticated&&frames?.some(f=>!grounded(f.value)))continue;const words=query.match(/[\p{L}\p{N}]{4,}/gu)??[];
   const score=(r:Raw)=>{const label=[r.name,r.label,r.placeholder,r.container?.text].filter(Boolean).join(' ').toLocaleLowerCase();return (query&&r.name&&query.includes(r.name.toLocaleLowerCase())?100:0)+(r.placeholder&&/(?:поиск|search|найди|введ)/iu.test(hint)?45:0)+(['textbox','searchbox'].includes(r.role)?25:0)+(r.kind==='control'?8:0)+Math.min(50,words.filter(w=>label.includes(w)).length*12);};
   const ranked=rawElements.map((r,index)=>({r,index,score:score(r)})).sort((a,b)=>b.score-a.score||a.index-b.index);
   for(const {r:raw} of ranked){
    if(candidates.length>=60)break;
-   const name=safeDiscoveryLabel(raw.name)?raw.name:undefined,placeholder=safeDiscoveryLabel(raw.placeholder)?raw.placeholder:undefined,label=safeDiscoveryLabel(raw.label)?raw.label:undefined,testId=stableId(raw.testId)?raw.testId:undefined;
+   const name=grounded(raw.name)?raw.name:undefined,placeholder=grounded(raw.placeholder)?raw.placeholder:undefined,label=grounded(raw.label)?raw.label:undefined,testId=stableId(raw.testId)&&grounded(raw.testId)?raw.testId:undefined;
    const target:SmartLocator['target'][]=[];
    if(testId)target.push({kind:'testId',value:testId});
    if(label&&['textbox','searchbox','combobox','checkbox','radio'].includes(raw.role))target.push({kind:'label',value:label});
@@ -80,14 +82,14 @@ export async function collectDiscoverySnapshot(page:Page,primary:string,revision
    if(placeholder)target.push({kind:'placeholder',value:placeholder});
    if(name&&raw.kind==='text'){for(const value of raw.classTokens.filter(safeSemanticClassToken))if(['p','span','output','dd','div','td','strong','b','ins','del','data'].includes(raw.tag))target.push({kind:'classToken',tag:raw.tag as 'p'|'span'|'output'|'dd'|'div'|'td'|'strong'|'b'|'ins'|'del'|'data',value});target.push({kind:'text',value:name});}
    if(name&&['link','button'].includes(raw.role))target.push({kind:'text',value:name});
-   const scope=raw.container&&safeDiscoveryLabel(raw.container.text)&&['article','li','tr','form','section'].includes(raw.container.tag)?{kind:'container' as const,tag:raw.container.tag as 'article'|'li'|'tr'|'form'|'section',text:raw.container.text}:undefined;
+   const scope=raw.container&&grounded(raw.container.text)&&['article','li','tr','form','section'].includes(raw.container.tag)?{kind:'container' as const,tag:raw.container.tag as 'article'|'li'|'tr'|'form'|'section',text:raw.container.text}:undefined;
    const classScope:SmartLocator['scope']=raw.classScope&&safeSemanticClassToken(raw.classScope.value)&&['p','span','output','dd','div','td','strong','b','ins','del','data'].includes(raw.classScope.tag)?{kind:'classToken',tag:raw.classScope.tag as 'p'|'span'|'output'|'dd'|'div'|'td'|'strong'|'b'|'ins'|'del'|'data',value:raw.classScope.value}:undefined;
    const ambiguousName=raw.kind==='control'&&raw.name!==null&&rawElements.filter(e=>e.role===raw.role&&e.name===raw.name).length>1;
    for(const t of target){let added=false;for(const sc of (ambiguousName?[scope]:[undefined,scope,...(t.kind==='classToken'?[classScope]:[])]).filter((x,i)=>ambiguousName?x!==undefined:i===0||x!==undefined)){
     try{const selector=encodeSmartLocator({...(frames?.length?{frames}:{}),...(sc?{scope:sc}:{}),target:t});const loc=resolveSmartLocator(page,selector);
      if(selectors.has(selector)||await smartLocatorCount(page,selector)!==1||!await loc.isVisible())continue;
      if(t.kind==='text'&&['link','button'].includes(raw.role)&&!await loc.evaluate((node,role)=>!!(node as Element).closest(role==='link'?'a[href],[role=link]':'button,[role=button]'),raw.role))continue;
-     selectors.add(selector);candidates.push({id:'c'+(candidates.length+1),selector,role:raw.role,name,placeholder,label,testId,context:scope?.text??(t.kind==='classToken'&&safeDiscoveryLabel(raw.contextText)?raw.contextText:undefined),...(t.kind==='classToken'?{semanticMarker:t.tag+':'+t.value}:{}),frame:frames?.map(f=>f.value).join(' / '),kind:raw.kind});added=true;break;
+     selectors.add(selector);candidates.push({id:'c'+(candidates.length+1),selector,role:raw.role,name,placeholder,label,testId,context:scope?.text??(t.kind==='classToken'&&grounded(raw.contextText)?raw.contextText:undefined),...(t.kind==='classToken'&&(!authenticated||grounded(t.value))?{semanticMarker:t.tag+':'+t.value}:{}),frame:frames?.map(f=>f.value).join(' / '),kind:raw.kind});added=true;break;
     }catch{/* unsupported/deleted/ambiguous element is omitted */}
    }if(added)break;}
   }

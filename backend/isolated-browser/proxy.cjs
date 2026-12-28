@@ -68,7 +68,8 @@ server.on('connect',(req,client,head)=>{
     // Playwright's own APIRequestContext uses CONNECT even for plain HTTP.
     // Permit that transport only in the label-verified synthetic test net.
     // Production accepts only CONNECT host:443 for a pinned HTTPS origin.
-    const target=port===443?targets.get(new URL('https://'+raw).origin):
+    const tlsOrigin=new URL('https://'+raw).origin;
+    const target=(port===443||conf.privateHttpsOrigins?.includes(tlsOrigin))?targets.get(tlsOrigin):
       conf.test?targets.get(authority.origin):undefined;
     if (!target || !take()) throw Error();
     consumed=true;

@@ -40,6 +40,8 @@ import { sharedBlockRoutes } from './routes/shared-blocks';
 import { localizationRoutes } from './routes/localization';
 import { createBrowserSessionRoutes } from './routes/browser-sessions';
 import { authenticateApiToken } from './services/security-token-auth';
+import { authenticateExecutionToken } from './services/execution';
+import { executionRoutes } from './routes/executions';
 import { serializeRequestForLog } from './utils/request-logging';
 import { schedulerService } from './services/scheduler';
 import { validateRuntimeConfiguration } from './services/runtime-config';
@@ -148,13 +150,13 @@ async function start() {
     const authorization = req.headers.authorization;
     const bearer = authorization?.match(/^Bearer\s+(.+)$/i)?.[1];
     // Security read credentials are never valid for public/artifact routes.
-    if (isPublic && !bearer?.startsWith('wts_')) return;
+    if (isPublic && !bearer?.startsWith('wts_') && !bearer?.startsWith('wtc_')) return;
 
     try {
 
-      const tokenRequest = Boolean(bearer?.startsWith('wtm_') || bearer?.startsWith('wts_'));
+      const tokenRequest = Boolean(bearer?.startsWith('wtm_') || bearer?.startsWith('wts_') || bearer?.startsWith('wtc_'));
       if (tokenRequest && bearer) {
-        const status = await authenticateApiToken(req,bearer);
+        const status = bearer.startsWith('wtc_') ? await authenticateExecutionToken(req,bearer) : await authenticateApiToken(req,bearer);
         if(status!==200)return reply.status(status).send({error:status===403?'Forbidden':'Unauthorized'});
       } else {
         await req.jwtVerify();
@@ -179,6 +181,7 @@ async function start() {
   });
 
   await fastify.register(authRoutes);
+  await fastify.register(executionRoutes);
   await fastify.register(localizationRoutes);
   await fastify.register(createBrowserSessionRoutes().routes);
 

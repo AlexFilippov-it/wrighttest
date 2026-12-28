@@ -1,0 +1,63 @@
+services:
+  backend:
+    networks: [default, private_fixture]
+    extra_hosts:
+      - 'private.wt-fixture.test:10.201.61.3'
+  isolated-browser:
+    environment:
+      WT_BROWSER_CA_FILE: /run/wt-ca/ca.pem
+    volumes:
+      - ./output/v060-acceptance/private-fixture/ca.pem:/run/wt-ca/ca.pem:ro
+  private-http:
+    image: node:23-alpine
+    networks:
+      private_fixture:
+        ipv4_address: 10.201.60.3
+    environment:
+      FIXTURE_COOKIE: ${WT_FIXTURE_COOKIE:?required}
+    volumes:
+      - ./output/v060-acceptance/private-fixture:/fixture:ro
+    command: ['node','/fixture/web.cjs']
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+  private-browser-site:
+    image: node:23-alpine
+    networks:
+      isolated_egress:
+        ipv4_address: 10.201.61.3
+    environment:
+      FIXTURE_COOKIE: ${WT_FIXTURE_COOKIE:?required}
+    volumes:
+      - ./output/v060-acceptance/private-fixture:/fixture:ro
+    command: ['node','/fixture/web.cjs']
+    cap_drop: [ALL]
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+  private-sql:
+    image: postgres:16-alpine
+    networks:
+      private_fixture:
+        ipv4_address: 10.201.60.4
+    environment:
+      POSTGRES_DB: fixture
+      POSTGRES_PASSWORD: ${WT_FIXTURE_PG_PASSWORD:?required}
+    healthcheck:
+      test: ['CMD-SHELL','pg_isready -U postgres -d fixture']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+networks:
+  private_fixture:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.201.60.0/28
+  isolated_egress:
+    # Test-only bridge contains only gateway and its own synthetic HTTPS target.
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "true"
+    ipam:
+      config:
+        - subnet: 10.201.61.0/28

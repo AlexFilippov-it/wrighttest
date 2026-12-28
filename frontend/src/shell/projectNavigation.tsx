@@ -36,6 +36,7 @@ export const projectConfigurationNavigation: ProjectNavigationItem[] = [
   { key: 'variables', icon: <CodeOutlined /> },
   { key: 'authentication', icon: <KeyOutlined /> },
   { key: 'connections', icon: <DatabaseOutlined /> },
+  { key: 'ci', icon: <CodeOutlined /> },
   { key: 'security', icon: <SafetyCertificateOutlined /> },
   { key: 'alerts', icon: <BellOutlined /> },
   { key: 'settings', icon: <SettingOutlined /> },

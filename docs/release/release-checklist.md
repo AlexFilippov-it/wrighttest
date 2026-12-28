@@ -1,6 +1,10 @@
 # Release Checklist
 
-Current status: **RELEASED: v0.4.0** (2026-11-09). PR #8 and documentation sync are merged; CI, Release Validation, and Docker image publication passed. Security Gate 1 remains PARTIAL and three Moderate advisories remain as documented release limitations.
+Current candidate: **v0.6.0 — local, unpublished**. Refer to [the v0.6.0 acceptance report](v0.6.0/acceptance.md) for measured local results and pending hosted GitHub/GitLab/native release gates, deferred to the consolidated pre-publication acceptance. No external push/publication performed for this candidate.
+
+## Historical v0.4.0 checklist
+
+Status on 2026-11-09: **RELEASED: v0.4.0**. PR #8 and documentation sync are merged; CI, Release Validation, and Docker image publication passed. Security Gate 1 remains PARTIAL and three Moderate advisories remain as documented release limitations.
 
 ## Security
 

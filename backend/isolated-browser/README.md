@@ -1,16 +1,18 @@
-# Optional isolated AI Browser runtime — v0.5.0 candidate
+# Optional isolated AI Browser runtime
 
 ## Compose profile (current candidate)
 
 The ordinary WrightTest Runner is unchanged. The optional `isolated-browser`
 Compose profile provides the existing externally approved AI Browser path
-without starting it by default. Follow the [Installation Guide](../../docs/installation.md#optional-isolated-browser-profile-v050-candidate)
+without starting it by default. Follow the [Installation Guide](../../docs/installation.md#optional-isolated-browser-profile)
 for matching Compose and seccomp files, secret generation, source/HUB commands,
 Owner policy approval and disabling the optional services. No host Docker CLI,
 Node installation, Docker socket mount, privileged container or external port
 publication is needed for this profile.
 
-**Mixed-platform runtime and native amd64 sandbox probe verified; full native Compose/CI is a mandatory release gate.**
+**v0.6.0 local acceptance:** a native Linux amd64 clean Compose build of all five images and a private Browser → HTTP → SQL Suite passed; the authorized test resources were removed. The local mixed-platform Compose profile also passed. See the [v0.6.0 acceptance report](../../docs/release/v0.6.0/acceptance.md) for precise measured claims. Hosted pre-publication gates remain unverified.
+
+**Historical v0.5.0 runtime probes:**
 The browser/gateway ran native ARM64 and the base application images ran AMD64
 under Apple Silicon emulation. Both final AMD64 browser and gateway images built successfully. The final
 AMD64 Chromium runtime under ARM emulation failed effective Seccomp-BPF/TSYNC
@@ -48,8 +50,10 @@ for the base application images.
   NoNewPrivs=1, Seccomp=2 and nested PID namespaces. No sandbox-disabling flags.
   Failure shuts the isolated path; do not broaden seccomp, add capabilities or
   use unconfined/privileged mode.
-- The trusted gateway permits bounded tunnels to exact approved public HTTPS DNS
-  origins with pinned public IPv4 and CONNECT/SNI matching. Encrypted HTTP is not
+- The trusted gateway permits bounded tunnels to exact approved HTTPS DNS
+  origins with pinned IPv4 and CONNECT/SNI matching. Private HTTPS origins require
+  separate exact operator pins and an explicit Owner grant; see the
+  [private environment guide](../../docs/private-environments.md). Encrypted HTTP is not
   intercepted; application per-request Scope checks independently enforce
   actual HTTP authority, method and redirects. A missing runtime or rejected
   authorization cannot fall back to unisolated external Browser execution.
@@ -58,7 +62,7 @@ for the base application images.
   new browser job does not inherit earlier cookies. This is targeted recovery
   evidence, not hard-host crash or arbitrary exactly-once side-effect assurance.
 
-### Local acceptance and release gates
+### Historical v0.5.0 local acceptance and release gates
 
 Controlled fixture A/B route.fetch and cancellation passed with unapproved
 network attempts rejected. The browser had no route, nine internal TCP targets
@@ -76,8 +80,8 @@ AI calls. Earlier intent failures failed closed; a narrow visible-text
 validation fix passed its focused regression. See the [release notes](../../docs/release/v0.5.0/release-notes.md)
 for final functional smoke evidence and remaining gates.
 
-The two new runtime images are `sacha1bu/wrighttest-isolated-browser:0.5.0` and
-`sacha1bu/wrighttest-isolated-gateway:0.5.0` (use matching verified published tags). The
+The previous published runtime images are `sacha1bu/wrighttest-isolated-browser:0.5.0` and
+`sacha1bu/wrighttest-isolated-gateway:0.5.0`. Use matching verified published tags; the 0.6.0 candidate is source-built and unpublished. The
 source build uses `backend/isolated-browser/Dockerfile.compose`, with separate
 `browser` and `gateway` targets. The required seccomp file is
 `backend/isolated-browser/compose-seccomp.json`. Keep it from the exact release

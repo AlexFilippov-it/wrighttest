@@ -6,12 +6,12 @@ const invalid=()=>new WorkspaceError(400,'INVALID_RESPONSE');
 // commands must name a browser input and explicitly supply the value.
 // Mask literal text before recognizing English imperative verbs. A search
 // term such as "press Enter" or "run a browser test" is not a command.
-function unquotedIntent(prompt:string){
+export function unquotedIntent(prompt:string){
  let quote:string|null=null,escaped=false,out='';
  for(let i=0;i<prompt.length;i++){
   const c=prompt[i];
   if(quote){out+=' ';if(escaped){escaped=false;continue;}if(c==='\\'){escaped=true;continue;}if(c===quote)quote=null;continue;}
-  const closing=c==='"'?'"':c==='“'?'”':c==='‘'?'’':c==="'"&&(i===0||/[\s(]/u.test(prompt[i-1]))?"'":null;
+  const closing=c==='"'?'"':c==='“'?'”':c==='‘'?'’':c==='«'?'»':c==="'"&&(i===0||/[\s(]/u.test(prompt[i-1]))?"'":null;
   if(closing){quote=closing;out+=' ';}else out+=c;
  }
  return out;
@@ -123,4 +123,15 @@ export function discoveryReadOnlyRequest(raw:string,method:string,resourceType?:
    if(/^(?:action|op|cmd|do|operation|method|task)$/i.test(key)&&! /^(?:get|read|list|search|view|status|show|fetch|query|details)$/i.test(value))return false;
   }return true;
  }catch{return false;}
+}
+
+export function authenticatedDiscoveryIntent(prompt:string){
+ prompt=unquotedIntent(prompt);
+ return !/(?:без|не\s+использ(?:уй|овать)|do not use|don't use|without|never use)\s+(?:(?:сохран[\p{L}]*|saved)\s+)?(?:авторизац|authentication)/iu.test(prompt)&&/(?:с сохран[её]нн[\p{L}]*\s+авторизац|используй сохран[её]нн[\p{L}]*\s+авторизац|use saved authentication|with saved authentication)/iu.test(prompt);
+}
+
+// Workspace private Browser runs are intentionally restricted to read-only navigation and assertions.
+export function assertPrivateWorkspaceReadOnly(steps:Step[]){
+ const allowed=new Set(['goto','waitForSelector','wait','assertVisible','assertText','assertURL','assertTitle','assertCount','captureValue']);
+ if(!steps.length||steps.some(step=>!allowed.has(step.action)||step.action==='goto'&&!discoveryReadOnlyRequest(step.value??'','GET')))throw deny();
 }

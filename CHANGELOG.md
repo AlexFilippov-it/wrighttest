@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — unreleased candidate
+
+- Added revision-bound native CI execution API, idempotency, scoped credentials, cancellation and safe queue recovery.
+- Added Node CLI, JUnit, native Allure results, genuine Allure HTML workflow and GitHub/GitLab templates.
+- Added exact private environment approvals, logical SQL connections and read-only recurring Suite activation.
+- Targeted local Compose and 44 → 48 migration/restore acceptance passed. Native Linux amd64 clean Compose, an isolated authenticated Browser → HTTP → SQL Suite, CLI and actual JUnit/Allure exports passed; no production deployment occurred.
+- Hosted GitHub/GitLab acceptance is deferred to the consolidated pre-publication gate. Real-model authenticated private Discovery and chat-to-schedule acceptance are documented with actual local evidence in the [acceptance report](docs/release/v0.6.0/acceptance.md) before publication. [Release notes](docs/release/v0.6.0/release-notes.md).
+
 ## 0.5.0
 
 - Added an integrated AI Workspace with persisted conversations, project/environment onboarding, native Check authoring and incremental edits, bounded typed plans, approvals and run history.

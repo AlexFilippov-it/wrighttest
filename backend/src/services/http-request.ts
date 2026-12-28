@@ -1,3 +1,4 @@
+import {pinPrivateTarget,type PrivateGrant} from './private-execution';
 import { TLSSocket } from 'node:tls';
 import { projectNegotiatedTls, type ObservedTls } from '../utils/passive-response-metadata';
 import { lookup } from 'node:dns/promises';
@@ -72,10 +73,10 @@ export class HttpRequestError extends Error {
 
 function addressRange(address: string) {
   if (!ipaddr.isValid(address)) return false;
-  return ipaddr.parse(address).range();
+  return ipaddr.process(address).range();
 }
 
-async function resolveAllowedAddress(hostname: string) {
+async function resolveAllowedAddress(hostname: string, publicOnly=false) {
   const host = hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new HttpRequestError('The request target resolves to a local network and is blocked.', 'HTTP_SECURITY');
@@ -88,7 +89,7 @@ async function resolveAllowedAddress(hostname: string) {
         throw new HttpRequestError('DNS lookup failed for the request host.', 'HTTP_NETWORK');
       });
   const trustedHosts = new Set((process.env.WRIGHTTEST_HTTP_ALLOWED_HOSTS ?? '').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean));
-  const trustedPrivateHost = trustedHosts.has(host);
+  const trustedPrivateHost = !publicOnly&&trustedHosts.has(host);
   const allowLoopbackInTests = process.env.NODE_ENV === 'test' && process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK === '1';
   const hardBlockedRanges = new Set(['loopback', 'linkLocal', 'unspecified', 'broadcast', 'multicast', 'carrierGradeNat', 'reserved']);
   if (!records.length || records.some(({ address }) => {
@@ -102,6 +103,11 @@ async function resolveAllowedAddress(hostname: string) {
   return records[0];
 }
 
+export async function resolveExecutionHttpAddress(url:URL,grant?:PrivateGrant|null):Promise<ResolvedAddress>{
+ const target=grant?.web.find(t=>t.origin===url.origin);
+ if(target)return pinPrivateTarget(url.hostname,target.addresses);
+ return resolveAllowedAddress(url.hostname,true);
+}
 export function createPinnedAddressLookup(address: ResolvedAddress): NonNullable<RequestOptions['lookup']> {
   return (_hostname, options, callback) => {
     if (typeof options === 'object' && options !== null && 'all' in options && options.all) {
@@ -255,8 +261,8 @@ function readNegotiatedNodeTls(socket: unknown) {
   } catch { return undefined; }
 }
 async function sendOnce(url: URL, method: string, headers: Record<string, string>, body: string | undefined,
-  deadline: number, collectTls?: (status: number, location: string | undefined) => boolean) {
-  const address = await resolveAllowedAddress(url.hostname);
+  deadline: number, collectTls?: (status: number, location: string | undefined) => boolean, resolveAddress?:(url:URL)=>Promise<ResolvedAddress>) {
+  const address = resolveAddress?await resolveAddress(url):await resolveAllowedAddress(url.hostname);
   const timeoutMs = deadline - Date.now();
   if (timeoutMs <= 0) throw new HttpRequestError('HTTP request timed out.', 'HTTP_TIMEOUT');
   const transport = url.protocol === 'https:' ? httpsRequest : httpRequest;
@@ -312,7 +318,7 @@ async function sendOnce(url: URL, method: string, headers: Record<string, string
 }
 
 async function sendWithRedirects(url: URL, method: string, headers: Record<string, string>, body: string | undefined,
-  timeoutMs: number, follow: boolean, mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>) {
+  timeoutMs: number, follow: boolean, mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>, resolveAddress?:(url:URL)=>Promise<ResolvedAddress>) {
   const deadline = Date.now() + timeoutMs;
   let current = url;
   let currentMethod = method;
@@ -323,7 +329,7 @@ async function sendWithRedirects(url: URL, method: string, headers: Record<strin
     const response = await sendOnce(current, currentMethod, currentHeaders, currentBody, deadline,
       mayObserve ? (status, location) =>
         (!follow || !location || ![301, 302, 303, 307, 308].includes(status)) && mayObserve(current.href, currentMethod)
-        : undefined);
+        : undefined,resolveAddress);
     if (!follow || !response.location || ![301, 302, 303, 307, 308].includes(response.status)) return { response, finalUrl: current, finalMethod: currentMethod };
     if (redirects >= MAX_REDIRECTS) throw new HttpRequestError('The redirect limit was exceeded.', 'HTTP_SECURITY');
     const next = parseUrl(new URL(response.location, current).toString());
@@ -427,7 +433,7 @@ export type HttpPassiveResponse = {
 
 export async function executeHttpRequest(step: Step, context: VariableContext, stepIndex: number,
   observeSecret?: (value: unknown) => void, observeResponse?: (response: HttpPassiveResponse) => void,
-  mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>) {
+  mayObserve?: (url: string, method: string) => boolean, approvedRequest?: (url:string,method:string)=>Promise<void>, resolveAddress?:(url:URL)=>Promise<ResolvedAddress>) {
   const config = step.http;
   if (!config) throw new HttpRequestError('HTTP request configuration is required.', 'HTTP_CONFIGURATION');
   const url = parseUrl(context.interpolate(config.url, { stepIndex }));
@@ -483,7 +489,7 @@ export async function executeHttpRequest(step: Step, context: VariableContext, s
   if (headerBytes > 32 * 1024) throw new HttpRequestError('Request headers exceeded the 32 KB limit.', 'HTTP_CONFIGURATION');
   if (Buffer.byteLength(url.toString()) > 8_192) throw new HttpRequestError('Request URL exceeds the 8 KB limit.', 'HTTP_CONFIGURATION');
   const started = Date.now();
-  const { response, finalUrl, finalMethod } = await sendWithRedirects(url, config.method, headers, body, config.timeoutMs ?? 15_000, config.followRedirects !== false, observeResponse ? mayObserve : undefined, approvedRequest);
+  const { response, finalUrl, finalMethod } = await sendWithRedirects(url, config.method, headers, body, config.timeoutMs ?? 15_000, config.followRedirects !== false, observeResponse ? mayObserve : undefined, approvedRequest,resolveAddress);
   const durationMs = Date.now() - started;
   const text = response.body.toString('utf8');
   const contentType = String(response.headers['content-type'] ?? '');
