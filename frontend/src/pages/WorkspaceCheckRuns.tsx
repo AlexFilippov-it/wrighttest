@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { getEnvironments, getRun, getTest, runAllEnabledTestCases, runTestWithEnvironment } from '../api/client';
 import type { Environment, Test, TestRun } from '../types';
 import { StatusBadge } from '../design-system';
+import { askSyntheticUploadConfirmation, checkContainsUpload } from '../utils/synthetic-upload-confirmation';
+import { percent } from '../components/VisualEvidencePanel';
+import { Link } from 'react-router-dom';
 
 export const workspaceRunActive = (run: TestRun) => run.status === 'PENDING' || run.status === 'RUNNING';
 const vertical = { display: 'flex', width: '100%', minWidth: 0 } as const;
@@ -38,7 +41,7 @@ export function WorkspaceRunDetails({projectId,checkId,runId,onTerminal}:{projec
       {!shown&&!failed&&<Typography.Text type="secondary"><Spin size="small"/> {t('aiWorkspace.checkRuns.queued')}</Typography.Text>}
       {shown?.totalSteps!=null&&<Typography.Text>{t('aiWorkspace.checkRuns.progress',{current:shown.currentStep??0,total:shown.totalSteps})}</Typography.Text>}
       {shown?.error&&<Alert type="error" message={shown.error}/>}
-      {shown?.stepResults?.map(step=><div key={step.index} className="wt-workspace-run"><Space wrap><StatusBadge status={step.status} label={step.status.toUpperCase()}/><Typography.Text>{step.index+1}. {step.action}</Typography.Text><Typography.Text type="secondary">{t('aiWorkspace.checkRuns.duration',{ms:step.durationMs})}</Typography.Text></Space>{step.error&&<div><Typography.Text type="danger">{step.error}</Typography.Text></div>}</div>)}
+      {shown?.stepResults?.map(step=><div key={step.index} className="wt-workspace-run"><Space wrap><StatusBadge status={step.status} label={step.status.toUpperCase()}/><Typography.Text>{step.index+1}. {t(`step.action.${step.action}`,{defaultValue:step.action})}</Typography.Text><Typography.Text type="secondary">{t('aiWorkspace.checkRuns.duration',{ms:step.durationMs})}</Typography.Text></Space>{step.visual&&<div>{t(`quality.verdict.${step.visual.status}`)} · {t('quality.diffRatio')}: {percent(step.visual.diffRatio)} · {step.visual.code}</div>}{step.accessibility&&<div>{t(`quality.verdict.${step.accessibility.verdict}`)} · {t('quality.blockingViolations')}: {step.accessibility.blockingViolationCount} · {step.accessibility.violations.map(rule=>rule.id).join(', ')}</div>}{step.file&&<div>{t(`quality.verdict.${step.file.verdict}`)} · {step.file.code}</div>}{(step.visual||step.accessibility||step.file)&&<Link to={`/runs/${runId}`}>{t('runResult.showDetails')}</Link>}{step.error&&<div><Typography.Text type="danger">{step.error}</Typography.Text></div>}</div>)}
     </Space>
   </div>;
 }
@@ -61,9 +64,12 @@ export default function WorkspaceCheckRuns({ projectId,checkId,request,canRun,on
   const launch=async(test:Test,env?:string)=>{
     const enabled=test.testData.map((item,index)=>({item,index})).filter(x=>x.item.enabled);
     if(test.testData.length&&!enabled.length){setStartError(t('editor.noEnabledCases'));return;}
+    const hasUpload=await checkContainsUpload(test);
+    if(hasUpload&&enabled.length>1){setStartError(t('quality.uploadBatchDenied'));return;}
+    if(hasUpload&&!await askSyntheticUploadConfirmation(t))return;
     const ids=enabled.length>1
       ? (await runAllEnabledTestCases(checkId,env)).runs.map(run=>run.testRunId)
-      : [(await runTestWithEnvironment(checkId,env,enabled[0]?.index)).testRunId];
+      : [(await runTestWithEnvironment(checkId,env,enabled[0]?.index,hasUpload)).testRunId];
     if(alive.current){setRunIds(ids);setOptions(undefined);}
   };
   const prepare=async()=>{

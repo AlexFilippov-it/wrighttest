@@ -4,6 +4,10 @@
 
 Create a project, open **Checks**, then **New Check**. Set a start URL and add steps such as Navigate, Fill, Click and assertions. Use **Start recording** to record interactions in the headed browser. Save and run the Check; inspect each step in Run Results.
 
+## Browser quality steps (v0.8.0 candidate)
+
+Choose an eligible Environment, then add a native Compare screenshot, Accessibility audit, Upload file or Download and assert step. Review [runner capabilities](visual-quality.md), [baseline approval](visual-regression.md), [accessibility verdicts](accessibility-testing.md) and [synthetic file workflow](browser-file-testing.md). Baseline approval and mutation authorization are independent; unsupported and missing evidence never imply success.
+
 ## HTTP/API Checks
 
 Add an **HTTP Request** step to a normal Check and configure its method, URL, query parameters, headers, body, authentication and timeout. Use `{{VARIABLE}}` references in supported fields. Add response assertions for status, response time, headers, JSON or text; capture a response value for later steps. HTTP 4xx/5xx responses are evaluated by the configured assertions rather than automatically failing the step. Credentials and captured secret values are redacted in results. Requests are subject to the server-side outbound destination policy; private/VPC targets require administrator-configured exact-host allowlisting. Never put credentials in URL query parameters.

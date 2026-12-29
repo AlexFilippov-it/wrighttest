@@ -2,6 +2,7 @@ import { Alert, Button, Collapse, Descriptions, Space, Tag, Typography } from 'a
 import { useTranslation } from 'react-i18next';
 import StatusBadge from '../design-system/StatusBadge';
 import type { Step, TestRun } from '../types';
+import QualityRunDetails from './QualityRunDetails';
 import { safeHttpUrl } from '../utils/safe-display';
 
 type Result = Omit<NonNullable<TestRun['stepResults']>[number], 'status'> & { status: 'passed' | 'failed' | 'pending' };
@@ -14,6 +15,7 @@ type Props = {
   target: string;
   statusLabel: string;
   screenshotUrl?: string;
+  projectId?: string; testId?: string; environmentId?: string; canApprove?: boolean;
   highlighted?: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -33,11 +35,11 @@ function duration(ms: number | null | undefined) {
   return `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)}s`;
 }
 
-export default function RunStepResultCard({ result, stepNumber, stepDefinition, actionLabel, target, statusLabel, screenshotUrl, highlighted = false, expanded, onToggle }: Props) {
+export default function RunStepResultCard({ result, stepNumber, stepDefinition, actionLabel, target, statusLabel, screenshotUrl, projectId, testId, environmentId, canApprove, highlighted = false, expanded, onToggle }: Props) {
   const { t } = useTranslation();
   const http = result.http;
   const database = result.database;
-  const canExpand = Boolean(result.generated || result.captured || database || http || result.error || screenshotUrl || stepDefinition?.sql);
+  const canExpand = Boolean(result.visual || result.accessibility || result.file || result.generated || result.captured || database || http || result.error || screenshotUrl || stepDefinition?.sql);
   const summary = http
     ? `${http.method} · ${http.status} · ${duration(http.durationMs)}`
     : database
@@ -61,6 +63,7 @@ export default function RunStepResultCard({ result, stepNumber, stepDefinition, 
       {t(expanded ? 'runResult.hideDetails' : 'runResult.showDetails')}
     </Button>}
     {expanded && <div className="wt-run-step-card__details">
+      {(result.visual||result.accessibility||result.file)&&<QualityRunDetails result={result} step={stepDefinition} projectId={projectId} testId={testId} environmentId={environmentId} canApprove={canApprove}/>}
       {http && <>
         <Descriptions size="small" column={1} items={[
           { key: 'method', label: t('http.method'), children: http.method },

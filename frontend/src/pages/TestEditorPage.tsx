@@ -136,6 +136,21 @@ function validateRequiredStepFields(step: Step, t: (key: string) => string): Ste
   }
 
   switch (step.action) {
+    case 'compareScreenshot':
+      if (!step.stepInstanceId || !step.visual) return {message:t('quality.visualOptionsRequired')};
+      if (step.visual.scope==='element' && !step.selector?.trim()) return {message:t('step.validation.targetRequired'),selector:t('step.validation.targetRequired')};
+      return null;
+    case 'accessibilityAudit':
+      if (!step.accessibility?.tags.length || !step.accessibility?.blockingImpacts.length) return {message:t('quality.auditOptionsRequired')};
+      return null;
+    case 'uploadFile':
+      if (!step.selector?.trim()) return {message:t('step.validation.targetRequired'),selector:t('step.validation.targetRequired')};
+      if (!step.upload?.assetId) return {message:t('quality.selectFixture')};
+      return null;
+    case 'downloadAssert':
+      if (!step.selector?.trim()) return {message:t('step.validation.targetRequired'),selector:t('step.validation.targetRequired')};
+      if (!step.download?.filename.trim() || (step.download.sha256 !== undefined && !/^[a-fA-F0-9]{64}$/.test(step.download.sha256)) || (step.download.minBytes ?? 1) > (step.download.maxBytes ?? 1048576)) return {message:t('quality.downloadOptionsRequired')};
+      return null;
     case 'captureValue':
       if (!step.captureSource) return { message: t('capture.validation.sourceRequired') };
       if (!step.saveAs || !/^[A-Z][A-Z0-9_]{0,99}$/.test(step.saveAs)) return { message: t('testData.validation.variableName') };
@@ -663,13 +678,15 @@ export default function TestEditorPage() {
     const prepared = await validateAndPrepareSteps(values);
     if (!prepared) return;
 
+    const hasUpload = prepared.fixedSteps.some(step=>step.action==='uploadFile' || (step.action==='sharedBlockRef' && sharedBlocks.find(block=>block.id===step.sharedBlockId)?.steps.some(item=>item.action==='uploadFile')));
+    if (hasUpload && !await new Promise<boolean>(resolve=>Modal.confirm({title:t('quality.confirmUploadTitle'),content:t('quality.confirmUploadText'),okText:t('quality.confirmUpload'),cancelText:t('common.cancel'),onOk:()=>resolve(true),onCancel:()=>resolve(false)}))) return;
     setSaving(true);
     try {
       const saved = await persistTest(values, prepared.fixedSteps, false);
       writeSelectedDataCaseIndex(saved.id, effectiveDataCaseIndex);
       const savedTestData = normalizeTestData(saved);
       const runDataCaseIndex = savedTestData.length > 0 ? effectiveDataCaseIndex : undefined;
-      const run = await runTestWithEnvironment(saved.id, selectedRecordingEnvironmentId, runDataCaseIndex);
+      const run = await runTestWithEnvironment(saved.id, selectedRecordingEnvironmentId, runDataCaseIndex, hasUpload);
       navigate(`/runs/${run.testRunId}`);
     } catch (error) {
       const responseError =
@@ -713,6 +730,7 @@ export default function TestEditorPage() {
       message.error(templateDiagnostics.errors[0]);
       return;
     }
+    if (steps.some(step=>step.action==='uploadFile' || (step.action==='sharedBlockRef' && sharedBlocks.find(block=>block.id===step.sharedBlockId)?.steps.some(item=>item.action==='uploadFile')))) { message.warning(t('quality.uploadBatchDenied')); return; }
     if (dataCaseOptions.length <= 1) {
       message.warning(t('editor.twoEnabledCasesBeforeRun'));
       return;
@@ -1013,7 +1031,7 @@ export default function TestEditorPage() {
     return recordEnvironments.find((environment) => environment.id === selectedRecordingEnvironmentId)?.name ?? t('editor.noEnvironment');
   };
 
-  const stepAssertionsCount = steps.filter((step) => step.action.startsWith('assert') || (step.action === 'executeSql' && Boolean(step.assertion)) || (step.action === 'httpRequest' && Boolean(step.http?.assertions?.length))).length;
+  const stepAssertionsCount = steps.filter((step) => (step.action.startsWith('assert') || step.action === 'compareScreenshot' || step.action === 'accessibilityAudit' || step.action === 'downloadAssert') || (step.action === 'executeSql' && Boolean(step.assertion)) || (step.action === 'httpRequest' && Boolean(step.http?.assertions?.length))).length;
   const stepSummaryBadges = [
     <Tag key="steps" color="blue">
       {t('editor.stepsCount', { count: steps.length })}
@@ -1450,6 +1468,9 @@ export default function TestEditorPage() {
                     testDataVariableNames={testDataVariableNames}
                     databaseConnections={databaseConnections}
                     projectId={currentProjectId}
+                    environmentId={selectedRecordingEnvironmentId}
+                    testId={testId}
+                    canApproveBaseline={currentProjectRole==='OWNER' || isSystemAdmin}
                     defaultDatabaseConnectionId={!isEdit ? searchParams.get('databaseConnectionId') ?? undefined : undefined}
                     sharedBlocks={sharedBlocks}
                     sharedBlocksLoading={sharedBlocksLoading}

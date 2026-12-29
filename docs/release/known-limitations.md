@@ -1,5 +1,11 @@
 # Known Release Limitations
 
+## v0.8.0 — Visual Quality candidate
+
+- Visual comparison and file steps require eligible ordinary direct human Browser execution. Protected/isolated visual and file actions, native scoped CI file/image execution and recurring file actions are denied rather than downgraded. Visual mask selectors are not secret redaction, and render profiles are not interchangeable across OS/browser/device. Baseline approval is human Owner-only, never automatic after failure.
+- Local bounded axe-core automated audits may run in approved isolated and native read-only scoped paths. Incomplete/unsupported coverage is explicit; iframe/closed shadow coverage and full WCAG certification are not claimed. Experimental axe rules with selected WCAG tags remain in the catalog; a known page-level bypass check is explicitly inapplicable to partial regions, not silently counted as PASS. No raw image/file/DOM/trace export to AI/CI. A quality Check is Browser-only; compose existing HTTP/SQL/contract Checks using a Suite.
+- Supported exact limits and runner matrix: [Visual Quality](../visual-quality.md); [release notes](v0.8.0/release-notes.md). Full local acceptance is separate. External GitHub/GitLab CI and publication remain deferred until consolidated pre-publication acceptance after v0.9.0.
+
 ## v0.7.0 — Intelligent API Testing candidate
 
 - Candidate scope: bounded static cURL/Postman/OpenAPI import; explicit response-contract assertion; metadata-only observed Browser API traffic, with selected native Check drafts and no automatic replay. The actual supported subset and acceptance remain subject to [the candidate release gates](v0.7.0/release-notes.md).

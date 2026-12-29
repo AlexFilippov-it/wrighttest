@@ -6,13 +6,24 @@ import {sanitizeRunDiagnostic} from '../utils/run-output-privacy';
 import { requireProjectRole } from '../utils/project-access';
 import prisma from '../prisma';
 const terminal = new Set(['PASSED','FAILED','CANCELLED']);
-const stepTypes=new Set(['goto','click','fill','press','keyboardPress','selectOption','assertVisible','assertHidden','assertText','assertValue','assertURL','assertTitle','assertChecked','assertCount','waitForSelector','executeSql','assertDatabaseResult','generateData','captureValue','httpRequest','sharedBlockRef']);
+const stepTypes=new Set(['goto','click','fill','press','keyboardPress','selectOption','assertVisible','assertHidden','assertText','assertValue','assertURL','assertTitle','assertChecked','assertCount','waitForSelector','executeSql','assertDatabaseResult','generateData','captureValue','httpRequest','sharedBlockRef','compareScreenshot','accessibilityAudit','uploadFile','downloadAssert']);
 type Verdict='PASS'|'FAIL'|'ERROR'|'PENDING';
 type ResultStatus='passed'|'failed'|'broken'|'skipped';
-type SafeStep={name:string;status:ResultStatus;durationMs:number;start?:number;stop?:number};
+type SafeStep={name:string;status:ResultStatus;durationMs:number;start?:number;stop?:number;quality?:Record<string,unknown>};
 type SafeCheck={id:string;runId:string|null;order:number;dataCaseIndex:number|null;name:string;status:ResultStatus;failureKind?:string;start:number|null;stop:number|null;durationMs:number;steps:SafeStep[]};
 const numeric=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0?Math.trunc(v):0;
 const sha=(v:string)=>createHash('sha256').update(v).digest('hex');
+const obj=(v:unknown)=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:null;
+const code=(v:unknown)=>typeof v==='string'&&/^(?:VISUAL_|VIZ_|BASELINE_|A11Y_|FILE_)[A-Z0-9_]{1,60}$/.test(v)?v:null;
+function qualityFacts(step:Record<string,unknown>):Record<string,unknown>|undefined{
+ const vis=obj(step.visual),a11y=obj(step.accessibility),file=obj(step.file);
+ if(vis)return {kind:'visual',code:code(vis.code),status:['PASS','FAIL','ERROR','BASELINE_REQUIRED'].includes(String(vis.status))?vis.status:'ERROR',diffPixels:numeric(vis.diffPixels),totalPixels:numeric(vis.totalPixels),...(typeof vis.diffRatio==='number'&&Number.isFinite(vis.diffRatio)&&vis.diffRatio>=0&&vis.diffRatio<=1?{diffRatio:vis.diffRatio}:{}),imageEvidence:'RESTRICTED'};
+ if(a11y){const safeRules=(items:unknown)=>Array.isArray(items)?items.slice(0,100).flatMap(item=>{const x=obj(item);return x&&typeof x.id==='string'&&/^[a-z0-9-]{1,64}$/.test(x.id)?[{id:x.id,count:numeric(x.count),impact:['minor','moderate','serious','critical'].includes(String(x.impact))?x.impact:null}]:[]}):[];return {kind:'accessibility',code:code(a11y.code),blockingViolationCount:numeric(a11y.blockingViolationCount),violations:safeRules(a11y.violations),incomplete:safeRules(a11y.incomplete)};}
+ if(file)return {kind:file.kind==='UPLOAD'?'upload':'download',code:code(file.code),sizeBytes:numeric(file.sizeBytes),...(typeof file.filenameMatched==='boolean'?{filenameMatched:file.filenameMatched}:{}),...(typeof file.hashMatched==='boolean'?{hashMatched:file.hashMatched}:{}),mime:'NOT_VERIFIED'};
+ return undefined;
+}
+function qualityMessage(steps:SafeStep[],status:ResultStatus){const failed=steps.find(s=>s.status!=='passed'&&s.quality);return failed?.quality?`${statusMessage(status)} ${JSON.stringify(failed.quality).slice(0,2000)}`:statusMessage(status);}
+
 const isAssertion=(r:Pick<TestRun,'failureKind'|'stepResults'>)=>{
  if(r.failureKind==='ASSERTION')return true;
  if(r.failureKind)return false;
@@ -28,7 +39,7 @@ function safeCheck(run:TestRun|undefined,testId:string,order:number,dataCaseInde
    if(!raw||typeof raw!=='object'||Array.isArray(raw))return [];
    const step=raw as Record<string,unknown>, action=typeof step.action==='string'&&stepTypes.has(step.action)?step.action:'step';
    const status:ResultStatus=step.status==='passed'?'passed':step.status==='failed'&&isAssertion(run)?'failed':'broken';
-   return [{name:(index+1)+'. '+action,status,durationMs:numeric(step.durationMs),...(typeof step.startedAt==='number'&&typeof step.finishedAt==='number'&&step.finishedAt>=step.startedAt?{start:step.startedAt,stop:step.finishedAt}:{})}];
+   const quality=qualityFacts(step);return [{name:(index+1)+'. '+action,status,durationMs:numeric(step.durationMs),...(quality?{quality}:{}),...(typeof step.startedAt==='number'&&typeof step.finishedAt==='number'&&step.finishedAt>=step.startedAt?{start:step.startedAt,stop:step.finishedAt}:{})}];
  }):[];
  const full=run.status==='PASSED'&&run.finishedAt!==null&&run.totalSteps!==null&&run.totalSteps>0&&steps.length===run.totalSteps&&steps.every(s=>s.status==='passed');
  const status:ResultStatus=full?'passed':run.status==='FAILED'&&isAssertion(run)?'failed':run.status==='PENDING'?'skipped':'broken';
@@ -99,7 +110,7 @@ export function buildExecutionFiles(summary:ExecutionSummary){
  const testcases=summary.checks.map(c=>{
    const name=xml(c.name+' [case '+(c.dataCaseIndex??'default')+', order '+c.order+']');
    const type=c.status==='failed'?'failure':c.status==='broken'?'error':c.status==='skipped'?'skipped':null;
-   const body=type?'<'+type+' message="'+xml(statusMessage(c.status))+'"/>' :'';
+   const body=type?'<'+type+' message="'+xml(qualityMessage(c.steps,c.status))+'"/>' :'';
    return '<testcase classname="'+xml(summary.projectId+'.'+summary.environmentId)+'" name="'+name+'" time="'+(c.durationMs/1000).toFixed(3)+'">'+body+'</testcase>';
  }).join('');
  const counts=summary.counts;
@@ -108,9 +119,9 @@ export function buildExecutionFiles(summary:ExecutionSummary){
    const historyId=sha([summary.projectId,summary.environmentId,c.id,c.dataCaseIndex??'default',c.order].join(':'));
    const unique=uuid(summary.executionId+':'+c.order);
    const payload={uuid:unique,historyId,testCaseId:historyId,name:c.name,fullName:summary.projectId+'.'+summary.environmentId+'.'+c.id+'.'+(c.dataCaseIndex??'default')+'.'+c.order,status:c.status,stage:'finished',
-     ...(c.status==='passed'?{}:{statusDetails:{message:statusMessage(c.status)}}),
+     ...(c.status==='passed'?{}:{statusDetails:{message:qualityMessage(c.steps,c.status)}}),
      ...(c.start===null?{}:{start:c.start}),...(c.stop===null?{}:{stop:c.stop}),
-     steps:c.steps.map(s=>({name:s.name,status:s.status,stage:'finished',...(s.start===undefined?{}:{start:s.start,stop:s.stop}),...(s.status==='passed'?{}:{statusDetails:{message:statusMessage(s.status)}})})),
+     steps:c.steps.map(s=>({name:s.name,status:s.status,stage:'finished',...(s.start===undefined?{}:{start:s.start,stop:s.stop}),...(s.quality?{parameters:[{name:'quality',value:JSON.stringify(s.quality).slice(0,2000)}]}:{}),...(s.status==='passed'?{}:{statusDetails:{message:s.quality?`${statusMessage(s.status)} ${JSON.stringify(s.quality).slice(0,2000)}`:statusMessage(s.status)}})})),
      labels:[{name:'suite',value:'WrightTest '+summary.targetId},{name:'host',value:summary.environmentId},{name:'framework',value:'WrightTest'}],
      links:summary.runUrl?[{name:'WrightTest run',url:summary.runUrl,type:'custom'}]:[],
      parameters:[{name:'environment',value:summary.environmentId},{name:'case',value:String(c.dataCaseIndex??'default')}]};

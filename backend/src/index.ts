@@ -1,3 +1,5 @@
+import { visualRoutes } from './routes/visual-routes';
+import { browserFileRoutes } from './routes/browser-files';
 import {apiImportRoutes} from './routes/api-import';
 import {browserObservationRoutes} from './routes/browser-observations';
 import Fastify from 'fastify';
@@ -186,6 +188,8 @@ async function start() {
   await fastify.register(executionRoutes);
   await fastify.register(apiImportRoutes);
   await fastify.register(browserObservationRoutes);
+  await fastify.register(visualRoutes);
+  await fastify.register(browserFileRoutes);
   await fastify.register(localizationRoutes);
   await fastify.register(createBrowserSessionRoutes().routes);
 

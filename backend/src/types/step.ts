@@ -20,9 +20,17 @@ export interface Step {
     | 'generateData'
     | 'captureValue'
     | 'httpRequest'
-    | 'sharedBlockRef';
+    | 'sharedBlockRef'
+    | 'compareScreenshot'
+    | 'accessibilityAudit'
+    | 'uploadFile'
+    | 'downloadAssert';
   sharedBlockId?: string;
   stepInstanceId?: string;
+  visual?: { baselineId?: string; scope: 'viewport' | 'element'; masks?: string[]; maxDiffRatio: number; pixelThreshold: number };
+  accessibility?: { tags: ('wcag2a'|'wcag2aa'|'wcag21a'|'wcag21aa'|'wcag22a'|'wcag22aa')[]; blockingImpacts: ('minor'|'moderate'|'serious'|'critical')[] };
+  upload?: { assetId: string; mutationUrl?: string };
+  download?: { filename: string; sha256?: string; minBytes?: number; maxBytes?: number };
   http?: {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS';
     url: string;

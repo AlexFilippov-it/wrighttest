@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 — Visual Quality local candidate
+
+- Added native explicit-baseline visual comparison with render-profile binding, masks, bounded image evidence and immutable approval/audit history.
+- Added native automated accessibility checks with local axe-core, impact selection and safe incomplete coverage/results.
+- Added ordinary registered synthetic file uploads and completed-download filename/size/hash assertions with narrow approval and bounded cleanup.
+- Integrated typed quality authoring, Run details and eligible native read-only accessibility reporting; isolated/private visual and file actions remain denied, not fallback.
+
+See [release notes](docs/release/v0.8.0/release-notes.md) and [runner capabilities](docs/visual-quality.md); the combined acceptance report determines local GO. Hosted CI and publication are deferred.
+
 ## 0.7.0 — local candidate
 
 Changes in the local candidate (consolidated acceptance recorded separately):

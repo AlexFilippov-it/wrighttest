@@ -77,6 +77,7 @@ import {
   refreshProjectAuthentication
 } from '../api/client';
 import AppHeader from '../components/AppHeader';
+import { checkContainsUpload, confirmManualUpload } from '../utils/synthetic-upload-confirmation';
 import AppFooter from '../components/AppFooter';
 import RunStatusBadge from '../components/RunStatusBadge';
 import { EmptyState, ErrorState, PageHeader, StatCard } from '../design-system';
@@ -1308,6 +1309,7 @@ export default function ProjectPage() {
       }
       const enabledDataCaseCount = getEnabledDataCaseCount(check);
       if (enabledDataCaseCount > 1 && environments.length === 0) {
+        if(check && await checkContainsUpload(check)){message.warning(t('quality.uploadBatchDenied'));return;}
         const result = await runAllEnabledTestCases(testId);
         message.success(t('project.testCasesQueued', { count: result.queued }));
         navigate(`/run-batches/${result.batchId}`);
@@ -1315,7 +1317,8 @@ export default function ProjectPage() {
       }
 
       if (environments.length === 0) {
-        const { testRunId } = await runTestWithEnvironment(testId, undefined, dataCaseIndex);
+        const consent=await confirmManualUpload(testId,t);if(consent===null)return;
+        const { testRunId } = await runTestWithEnvironment(testId, undefined, dataCaseIndex,consent);
         message.success(t('project.checkStarted'));
         navigate(`/runs/${testRunId}`);
         return;
@@ -1342,6 +1345,7 @@ export default function ProjectPage() {
       }
       const enabledDataCaseCount = getEnabledDataCaseCount(check);
       if (enabledDataCaseCount > 1) {
+        if(check && await checkContainsUpload(check)){message.warning(t('quality.uploadBatchDenied'));return;}
         const result = await runAllEnabledTestCases(runCheckId, selectedEnvironmentId);
         setRunCheckModalOpen(false);
         message.success(t('project.testCasesQueued', { count: result.queued }));
@@ -1349,7 +1353,8 @@ export default function ProjectPage() {
         return;
       }
 
-      const { testRunId } = await runTestWithEnvironment(runCheckId, selectedEnvironmentId, dataCaseIndex);
+      const consent=await confirmManualUpload(runCheckId,t);if(consent===null)return;
+      const { testRunId } = await runTestWithEnvironment(runCheckId, selectedEnvironmentId, dataCaseIndex,consent);
       setRunCheckModalOpen(false);
       message.success(t('project.checkStarted'));
       navigate(`/runs/${testRunId}`);

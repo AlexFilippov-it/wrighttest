@@ -68,6 +68,10 @@ export function validateStepRequirements(step: Step): StepRequirementIssue | nul
     return null;
   }
 
+  if(step.action==='compareScreenshot')return step.visual&&step.stepInstanceId&&(step.visual.scope==='viewport'||step.selector?.trim())?null:{message:'Visual configuration and stable step ID required.',fields:{selector:'Configure visual comparison.'}};
+  if(step.action==='accessibilityAudit')return step.accessibility?null:{message:'Accessibility configuration required.',fields:{value:'Configure accessibility audit.'}};
+  if(step.action==='uploadFile')return step.upload?.assetId&&step.selector?.trim()?null:{message:'Select file fixture and target.',fields:{selector:'Select file fixture and target.'}};
+  if(step.action==='downloadAssert')return step.download?.filename&&step.selector?.trim()?null:{message:'Expected filename and target required.',fields:{selector:'Expected filename and target required.'}};
   switch (step.action) {
     case 'goto':
       if (!step.value?.trim()) {

@@ -132,6 +132,6 @@ export function authenticatedDiscoveryIntent(prompt:string){
 
 // Workspace private Browser runs are intentionally restricted to read-only navigation and assertions.
 export function assertPrivateWorkspaceReadOnly(steps:Step[]){
- const allowed=new Set(['goto','waitForSelector','wait','assertVisible','assertText','assertURL','assertTitle','assertCount','captureValue']);
+ const allowed=new Set(['goto','waitForSelector','wait','assertVisible','assertText','assertURL','assertTitle','assertCount','captureValue','accessibilityAudit']);
  if(!steps.length||steps.some(step=>!allowed.has(step.action)||step.action==='goto'&&!discoveryReadOnlyRequest(step.value??'','GET')))throw deny();
 }

@@ -110,6 +110,7 @@ model TestRun {
   failureKind            String?
   definitionBinding      String?
   executionSource        String?
+  fileUploadApproval     Json?
   startedAt              DateTime          @default(now())
   finishedAt             DateTime?
   durationMs             Int?
@@ -283,6 +284,7 @@ model Environment {
   browserIsolationConfiguration BrowserIsolationConfiguration?
   privateExecutionConfiguration PrivateExecutionConfiguration?
   databaseBindings EnvironmentDatabaseBinding[]
+  browserFileFixtures BrowserFileFixture[]
   securityEndpoints SecurityEndpoint[]
   securityReadTokens ApiToken[]
   securityAiAnalyses SecurityAiAnalysis[]
@@ -867,4 +869,96 @@ model ApiImportPreview {
 
   @@index([projectId, userId, environmentId, createdAt])
   @@index([expiresAt])
+}
+
+/// Immutable human-attested synthetic upload asset; bytes are cleared on revocation/expiry.
+/// No public, API-token, model or artifact-ticket download of original bytes exists.
+model BrowserFileFixture {
+  id String @id @default(cuid())
+  projectId String
+  environmentId String
+  environment Environment @relation(fields:[projectId,environmentId],references:[projectId,id],onDelete:Cascade,onUpdate:Restrict)
+  name String
+  mediaType String
+  sizeBytes Int
+  sha256 String
+  content Bytes?
+  createdById String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  revokedById String?
+  @@index([projectId,environmentId,expiresAt])
+  @@index([expiresAt])
+}
+
+/// Ordinary-only visual reference family. Version content is immutable; only active pointer advances.
+model VisualBaseline {
+  id String @id @default(cuid())
+  projectId String
+  environmentId String
+  checkId String
+  stepInstanceId String
+  activeVersionId String?
+  revision Int @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  versions VisualBaselineVersion[]
+  audit VisualBaselineAudit[]
+  @@unique([projectId, environmentId, checkId, stepInstanceId])
+  @@index([projectId, environmentId])
+}
+model VisualBaselineVersion {
+  id String @id @default(cuid())
+  baselineId String
+  baseline VisualBaseline @relation(fields:[baselineId],references:[id],onDelete:Cascade)
+  version Int
+  sha256 String
+  filename String
+  imageBytes Int
+  profile Json
+  sourceRunId String
+  sourceStepIndex Int
+  authorId String
+  reason String
+  createdAt DateTime @default(now())
+  @@unique([baselineId, version])
+}
+model VisualCapture {
+  id String @id
+  projectId String
+  environmentId String
+  checkId String
+  stepInstanceId String
+  runId String
+  stepIndex Int
+  status String
+  baselineVersionId String?
+  profile Json
+  diffPixels Int?
+  diffRatio Float?
+  totalPixels Int?
+  actualFilename String
+  actualSha256 String
+  actualBytes Int
+  diffFilename String?
+  diffSha256 String?
+  diffBytes Int?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  @@unique([runId, stepIndex])
+  @@index([projectId, environmentId, checkId, stepInstanceId])
+  @@index([expiresAt])
+}
+model VisualBaselineAudit {
+  id String @id @default(cuid())
+  baselineId String
+  baseline VisualBaseline @relation(fields:[baselineId],references:[id],onDelete:Cascade)
+  actorId String
+  action String
+  versionId String
+  previousVersionId String?
+  reason String
+  createdAt DateTime @default(now())
+  @@index([baselineId,createdAt])
 }

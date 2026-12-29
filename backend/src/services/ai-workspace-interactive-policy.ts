@@ -2,17 +2,18 @@ import type {Step} from '../types/step';
 import {StepSchema} from '../schemas/test.schema';
 import {validateStepRequirements} from '../utils/step-validation';
 import {WorkspaceError,safeWorkspaceText} from './ai-workspace-policy';
+import {isQualityStep} from './ai-workspace-quality';
 import {genericEqual,genericSafeLocator,genericAuthoredLocatorsGrounded,genericScopedUrl,validateGenericSteps,type GenericOperation} from './ai-workspace-generic-policy';
 const bad=()=>new WorkspaceError(400,'INVALID_RESPONSE');
 const draftActions=new Set(['goto','click','fill','press','keyboardPress','selectOption','assertVisible','assertHidden','assertText','assertValue','assertURL','assertTitle','assertChecked','assertCount','waitForSelector']);
 export function draftUrl(value:string){if(value==='about:blank')return value;try{const u=new URL(value);if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.hash||!safeWorkspaceText(value,1024))throw Error();return u.href;}catch{throw bad();}}
 /** Authoring-only: derive an origin list solely for validation of syntax, never store it as Security Scope or authorize a Run. */
-export function validateAuthoredDraftSteps(steps:Step[],requests:readonly string[]){
+export function validateAuthoredDraftSteps(steps:Step[],requests:readonly string[],allowQuality=false){
  if(steps.length>40||!genericAuthoredLocatorsGrounded(steps,requests))throw bad();
  const origins=new Set<string>();
  for(const step of steps){
-  if(!draftActions.has(step.action)||!safeWorkspaceText(JSON.stringify(step),30000)||validateStepRequirements(step))throw bad();
-  for(const raw of [step.action==='goto'?step.value:null,step.action==='httpRequest'?step.http?.url:null])if(raw){const url=draftUrl(raw);if(url==='about:blank')throw bad();origins.add(new URL(url).origin);}
+  if(!(draftActions.has(step.action)||allowQuality&&isQualityStep(step))||!safeWorkspaceText(JSON.stringify(step),30000)||validateStepRequirements(step))throw bad();
+  for(const raw of [step.action==='goto'?step.value:null,step.action==='httpRequest'?step.http?.url:null,step.action==='uploadFile'?step.upload?.mutationUrl:null])if(raw){const url=draftUrl(raw);if(url==='about:blank')throw bad();origins.add(new URL(url).origin);}
   if(step.action==='fill'&&/password|passwd|secret|token|credential|cookie/i.test(step.selector??'')&&!/^\{\{[A-Z][A-Z0-9_]*\}\}$/.test(step.value??''))throw bad();
   if(step.http?.auth&&step.http.auth.type!=='none')throw bad();
  }
@@ -20,12 +21,12 @@ export function validateAuthoredDraftSteps(steps:Step[],requests:readonly string
  return steps;
 }
 export function authoredDraftSteps(op:GenericOperation):Step[]{return op.kind==='CREATE_DRAFT'?op.steps as Step[]:op.kind==='EDIT_DRAFT'?op.edits.flatMap(e=>e.kind==='APPEND'||e.kind==='INSERT'?e.steps as Step[]:[]):[];}
-export function applyInteractiveEdits(original:Step[],op:Extract<GenericOperation,{kind:'EDIT_DRAFT'}>,requests:readonly string[]){
+export function applyInteractiveEdits(original:Step[],op:Extract<GenericOperation,{kind:'EDIT_DRAFT'}>,requests:readonly string[],allowQuality=false){
  const copy=structuredClone(original);
  for(const edit of op.edits){
   if(edit.kind==='APPEND'||edit.kind==='INSERT'){
    if(edit.kind==='INSERT'&&edit.index>copy.length)throw bad();
-   const steps=validateAuthoredDraftSteps(edit.steps as Step[],requests);
+   const steps=validateAuthoredDraftSteps(edit.steps as Step[],requests,allowQuality);
    copy.splice(edit.kind==='APPEND'?copy.length:edit.index,0,...steps);
   }else if(edit.kind==='MOVE'){
    if(edit.from>=copy.length||edit.to>=copy.length)throw bad();
@@ -35,7 +36,7 @@ export function applyInteractiveEdits(original:Step[],op:Extract<GenericOperatio
   }else if(edit.kind==='PATCH'){
    if(edit.index>=copy.length||!Object.keys(edit.patch).length)throw bad();
    // Only the requested fields change; existing options and all other step parameters remain intact.
-   const before=copy[edit.index];const next={...before,...edit.patch,...(edit.patch.options?{options:{...before.options,...edit.patch.options}}:{})} as Step;
+   const before=copy[edit.index];if(isQualityStep(before))throw bad();const next={...before,...edit.patch,...(edit.patch.options?{options:{...before.options,...edit.patch.options}}:{})} as Step;
    if(edit.patch.selector)delete next.selectorCandidates;
    if(edit.patch.selector){if(!genericSafeLocator(edit.patch.selector)||!genericAuthoredLocatorsGrounded([{action:next.action,selector:edit.patch.selector} as Step],requests))throw bad();}
    if(!genericEqual(StepSchema.parse(next),next)||validateStepRequirements(next))throw bad();
@@ -48,7 +49,7 @@ export function applyInteractiveEdits(original:Step[],op:Extract<GenericOperatio
  }
  return copy;
 }
-export const hasBusinessAssertion=(steps:Step[])=>steps.some(s=>s.action.startsWith('assert')||(s.http?.assertions?.length??0)>0);
+export const hasBusinessAssertion=(steps:Step[])=>steps.some(s=>s.action.startsWith('assert')||['compareScreenshot','accessibilityAudit','downloadAssert'].includes(s.action)||(s.http?.assertions?.length??0)>0);
 /** Exact, bounded, unambiguous commands need no paid planner round-trip. Other phrasing falls back to the model. */
 export function localInteractiveIntent(prompt:string,currentCheckId?:string):GenericOperation|null{
  const s=prompt.trim();const quoted=(x:string)=>x.trim().replace(/^[«"']|[»"']$/g,'');

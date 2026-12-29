@@ -3,6 +3,11 @@ import path from 'node:path';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import prisma from '../prisma';
+import {createBrowserUploadApproval,BrowserFileError} from '../services/browser-files';
+import {isVerifiedHumanSession} from '../utils/human-session';
+import {expandSharedBlockReferences} from '../services/shared-blocks';
+import {resolveLogicalDatabaseBindings} from '../services/database-bindings';
+import type {Step} from '../types/step';
 import {createNativeCheckRunRows,nativeDefinitionBinding} from '../services/native-execution';
 import { enqueueTestRun, prepareRunVariableSnapshot } from '../queue/batch-sequencer';
 import { getAccessibleProjectIds, getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
@@ -25,7 +30,8 @@ const QUARANTINE_REASON = 'Archived: artifact provenance could not be verified.'
 
 const RunSchema = z.object({
   environmentId: z.string().optional(),
-  dataCaseIndex: z.number().int().nonnegative().optional()
+  dataCaseIndex: z.number().int().nonnegative().optional(),
+  confirmSyntheticUpload:z.boolean().optional()
 });
 
 export async function runRoutes(fastify: FastifyInstance) {
@@ -270,7 +276,28 @@ export async function runRoutes(fastify: FastifyInstance) {
       }
     }
 
-    const run=await prisma.$transaction(tx=>createNativeCheckRunRows(tx,test,{environmentId:body.data.environmentId,dataCaseIndex:body.data.dataCaseIndex,source:isApiTokenRequest(req)?'API':'UI'}));
+    let run;
+    try{run=await prisma.$transaction(async tx=>{
+      // Bind the approval to the same Check/expanded shared blocks and bindings
+      // that the queue will materialize. Only a verified human UI action may consent.
+      await tx.$queryRaw`SELECT id FROM "Test" WHERE id=${test.id} FOR UPDATE`;
+      const current=await tx.test.findUniqueOrThrow({where:{id:test.id}});
+      await requireProjectRole(current.projectId,userId,['OWNER','EDITOR'],tx);
+      const raw=Array.isArray(current.steps)?current.steps as Array<Record<string,unknown>>:[];
+      const refs=raw.filter(step=>step.action==='sharedBlockRef').map(step=>step.sharedBlockId).filter((id):id is string=>typeof id==='string');
+      const blocks=refs.length?await tx.sharedBlock.findMany({where:{id:{in:refs},projectId:current.projectId}}):[];
+      const expanded=expandSharedBlockReferences(raw,blocks);
+      const environmentId=body.data.environmentId;
+      const resolved=await resolveLogicalDatabaseBindings(tx,current.projectId,environmentId,expanded.steps);
+      const qualitySteps=resolved.steps as Step[];
+      let fileUploadApproval;
+      if(qualitySteps.some(step=>step.action==='uploadFile')){
+        if(!body.data.confirmSyntheticUpload||!isVerifiedHumanSession(req)||isApiTokenRequest(req)||!environmentId)throw new BrowserFileError('FILE_UPLOAD_CONFIRMATION_REQUIRED',409);
+        await requireProjectRole(current.projectId,userId,['OWNER','EDITOR'],tx);
+        fileUploadApproval=await createBrowserUploadApproval({projectId:current.projectId,environmentId,steps:qualitySteps},tx);
+      }
+      return createNativeCheckRunRows(tx,current,{environmentId,dataCaseIndex:body.data.dataCaseIndex,source:isApiTokenRequest(req)?'API':'UI',...(fileUploadApproval?{fileUploadApproval:fileUploadApproval as Prisma.InputJsonValue}:{})});
+    },{isolationLevel:'Serializable'});}catch(e){if(e instanceof BrowserFileError)return reply.code(e.statusCode).send({error:e.code});throw e;}
 
     const job = await enqueueTestRun(run);
 
@@ -433,7 +460,7 @@ export async function runRoutes(fastify: FastifyInstance) {
       tracePath: _tracePath, environment: _environment, stepsSnapshot: _stepsSnapshot,
       test: _test, screenshots: _screenshots, stepResults: _stepResults,
       dataCaseVariables: _dataCaseVariables, traceUnavailableReason: _traceUnavailableReason,
-      schedule: _schedule, ...publicRun
+      schedule: _schedule,fileUploadApproval:_fileUploadApproval, ...publicRun
     } = run;
     const screenshotNames = quarantined || !Array.isArray(run.screenshots) ? [] : run.screenshots;
     const blockedArtifacts = run.tracePath || screenshotNames.length

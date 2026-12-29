@@ -29,7 +29,7 @@ function editableCase(overrides: Partial<EditableTestDataCase> = {}): EditableTe
     name: 'Invalid email',
     enabled: true,
     variables: [
-      { id: 'var-1', key: 'EMAIL', value: 'wrong-email' }
+      { id: 'var-1', key: 'EMAIL', value: 'wrong-email', kind: 'literal' }
     ],
     ...overrides
   };
@@ -77,7 +77,7 @@ test('adding and removing a variable is represented by editable rows', () => {
     variables: [variable]
   });
 
-  assert.deepEqual(testCase.variables, [{ id: 'var-2', key: '', value: '' }]);
+  assert.deepEqual(testCase.variables, [{ id: 'var-2', key: '', value: '', kind: 'literal' }]);
   assert.deepEqual(toApiTestData([{ ...testCase, variables: [] }], true)[0].variables, {});
 });
 
@@ -95,7 +95,7 @@ test('duplicate case name validation catches names after trim', () => {
 test('invalid variable key validation allows temporary invalid input', () => {
   const errors = validateEditableTestData([
     editableCase({
-      variables: [{ id: 'var-1', key: 'email', value: 'user@example.com' }]
+      variables: [{ id: 'var-1', key: 'email', value: 'user@example.com', kind: 'literal' }]
     })
   ], true);
 
@@ -106,7 +106,7 @@ test('invalid variable key validation allows temporary invalid input', () => {
 test('variable value keeps leading and trailing spaces in API payload', () => {
   const payload = toApiTestData([
     editableCase({
-      variables: [{ id: 'var-1', key: 'MESSAGE', value: '  keep spaces  ' }]
+      variables: [{ id: 'var-1', key: 'MESSAGE', value: '  keep spaces  ', kind: 'literal' }]
     })
   ], true);
 
@@ -182,7 +182,7 @@ test('use test data off does not block run because hidden invalid cases are omit
   const invalidHiddenCases = [
     editableCase({
       name: '',
-      variables: [{ id: 'var-1', key: 'bad', value: 'x' }]
+      variables: [{ id: 'var-1', key: 'bad', value: 'x', kind: 'literal' }]
     })
   ];
   const payload = toApiTestData(invalidHiddenCases, false);
@@ -195,8 +195,8 @@ test('use test data off does not block run because hidden invalid cases are omit
 
 test('table variable columns merge keys and preserve case order', () => {
   const cases = [
-    editableCase({ id: 'case-1', name: 'First', variables: [{ id: 'var-1', key: 'EMAIL', value: 'a' }] }),
-    editableCase({ id: 'case-2', name: 'Second', variables: [{ id: 'var-2', key: 'PASSWORD', value: 'b' }, { id: 'var-3', key: 'EMAIL', value: 'c' }] })
+    editableCase({ id: 'case-1', name: 'First', variables: [{ id: 'var-1', key: 'EMAIL', value: 'a', kind: 'literal' }] }),
+    editableCase({ id: 'case-2', name: 'Second', variables: [{ id: 'var-2', key: 'PASSWORD', value: 'b', kind: 'literal' }, { id: 'var-3', key: 'EMAIL', value: 'c', kind: 'literal' }] })
   ];
 
   assert.deepEqual(getEditableVariableColumns(cases), ['EMAIL', 'PASSWORD']);
@@ -205,7 +205,7 @@ test('table variable columns merge keys and preserve case order', () => {
 
 test('table editing keeps empty string distinct from missing key', () => {
   const cases = [
-    editableCase({ id: 'case-1', variables: [{ id: 'var-1', key: 'EMAIL', value: '' }] }),
+    editableCase({ id: 'case-1', variables: [{ id: 'var-1', key: 'EMAIL', value: '', kind: 'literal' }] }),
     editableCase({ id: 'case-2', variables: [] })
   ];
 
@@ -223,7 +223,7 @@ test('table editing keeps empty string distinct from missing key', () => {
 test('adding variable to all editable cases creates explicit empty values', () => {
   const cases = [
     editableCase({ id: 'case-1', variables: [] }),
-    editableCase({ id: 'case-2', variables: [{ id: 'var-existing', key: 'EMAIL', value: 'user@example.com' }] })
+    editableCase({ id: 'case-2', variables: [{ id: 'var-existing', key: 'EMAIL', value: 'user@example.com', kind: 'literal' }] })
   ];
   const makeId = idFactory();
   const nextCases = addEditableVariableToAllCases(cases, 'PASSWORD', makeId);
@@ -234,12 +234,12 @@ test('adding variable to all editable cases creates explicit empty values', () =
 
 test('removing variable from all editable cases keeps other variables', () => {
   const cases = [
-    editableCase({ id: 'case-1', variables: [{ id: 'var-1', key: 'EMAIL', value: 'a' }, { id: 'var-2', key: 'PASSWORD', value: 'b' }] }),
-    editableCase({ id: 'case-2', variables: [{ id: 'var-3', key: 'PASSWORD', value: '' }] })
+    editableCase({ id: 'case-1', variables: [{ id: 'var-1', key: 'EMAIL', value: 'a', kind: 'literal' }, { id: 'var-2', key: 'PASSWORD', value: 'b', kind: 'literal' }] }),
+    editableCase({ id: 'case-2', variables: [{ id: 'var-3', key: 'PASSWORD', value: '', kind: 'literal' }] })
   ];
   const nextCases = removeEditableVariableFromAllCases(cases, 'PASSWORD');
 
-  assert.deepEqual(nextCases[0].variables, [{ id: 'var-1', key: 'EMAIL', value: 'a' }]);
+  assert.deepEqual(nextCases[0].variables, [{ id: 'var-1', key: 'EMAIL', value: 'a', kind: 'literal' }]);
   assert.deepEqual(nextCases[1].variables, []);
 });
 
@@ -249,8 +249,8 @@ test('duplicated table case preserves variables and table payload matches card p
     editableCase({
       id: 'case-1',
       variables: [
-        { id: 'var-1', key: 'EMAIL', value: 'user@example.com' },
-        { id: 'var-2', key: 'PASSWORD', value: '' }
+        { id: 'var-1', key: 'EMAIL', value: 'user@example.com', kind: 'literal' },
+        { id: 'var-2', key: 'PASSWORD', value: '', kind: 'literal' }
       ]
     })
   ];
@@ -269,7 +269,7 @@ test('duplicated table case preserves variables and table payload matches card p
 
 test('validation errors can be mapped to table row and variable key', () => {
   const cases = [
-    editableCase({ id: 'case-1', name: '', variables: [{ id: 'var-1', key: 'bad', value: 'x' }] })
+    editableCase({ id: 'case-1', name: '', variables: [{ id: 'var-1', key: 'bad', value: 'x', kind: 'literal' }] })
   ];
   const errors = validateEditableTestData(cases, true);
   const variable = getEditableVariable(cases, 'case-1', 'bad');

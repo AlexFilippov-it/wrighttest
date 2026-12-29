@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Button, Card, Col, Layout, Row, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Button, Card, Col, Layout, Row, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -8,7 +8,8 @@ import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import RunStatusBadge from '../components/RunStatusBadge';
 import { EmptyState as DesignEmptyState, StatCard } from '../design-system';
-import { getDashboard, getProjects, runTest, runTestWithEnvironment } from '../api/client';
+import { confirmManualUpload } from '../utils/synthetic-upload-confirmation';
+import { getDashboard, getProjects, runTestWithEnvironment } from '../api/client';
 import type {
   DashboardChartPoint,
   DashboardFlakyCheck,
@@ -108,11 +109,10 @@ export default function DashboardPage() {
   const handleRerun = async (row: DashboardRecentRun | DashboardIssue) => {
     setRerunning(row.testId);
     try {
-      const result = row.environmentId
-        ? await runTestWithEnvironment(row.testId, row.environmentId)
-        : await runTest(row.testId);
+      const consent=await confirmManualUpload(row.testId,t);if(consent===null)return;
+      const result = await runTestWithEnvironment(row.testId,row.environmentId??undefined,undefined,consent);
       navigate(`/runs/${result.testRunId}`);
-    } finally {
+    } catch {message.error(t('project.checkStartFailed'));} finally {
       setRerunning(null);
     }
   };

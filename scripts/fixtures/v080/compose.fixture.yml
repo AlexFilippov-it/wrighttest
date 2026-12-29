@@ -1,0 +1,58 @@
+# Acceptance-only overlay. Use ONLY a unique disposable Compose project (never existing data).
+services:
+  backend:
+    networks: [default, v080_fixture]
+    extra_hosts:
+      - 'private.v080.wt-fixture.test:10.208.81.3'
+  isolated-browser:
+    environment:
+      WT_BROWSER_CA_FILE: /run/wt-ca/ca.pem
+    volumes:
+      - ./output/v080-acceptance/private-fixture/ca.pem:/run/wt-ca/ca.pem:ro
+  v080-fixture-quality:
+    image: ${WRIGHTTEST_IMAGE_NAMESPACE:-sacha1bu}/wrighttest-backend:${WRIGHTTEST_IMAGE_TAG:-local}
+    entrypoint: ["node", "/fixture-src/quality.cjs"]
+    user: "1000:1000"
+    working_dir: /app
+    environment:
+      FIXTURE_HTTP_HOST: 10.208.80.3
+      FIXTURE_HTTPS_HOST: 10.208.81.3
+      FIXTURE_TLS_DIR: /fixture-tls
+      WT_V080_FIXTURE_CONTROL: ${WT_V080_FIXTURE_CONTROL:?required}
+      WT_V080_FIXTURE_CANARY: ${WT_V080_FIXTURE_CANARY:?required}
+    volumes:
+      - ./scripts/fixtures/v080:/fixture-src:ro
+      - ./output/v080-acceptance/private-fixture:/fixture-tls:ro
+    networks:
+      v080_fixture:
+        ipv4_address: 10.208.80.3
+      isolated_egress:
+        ipv4_address: 10.208.81.3
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    sysctls:
+      net.ipv4.ip_forward: '0'
+      net.ipv6.conf.all.disable_ipv6: '1'
+    pids_limit: 64
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://10.208.80.3:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+networks:
+  v080_fixture:
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    ipam:
+      config:
+        - subnet: 10.208.80.0/28
+  isolated_egress:
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "true"
+    ipam:
+      config:
+        - subnet: 10.208.81.0/28

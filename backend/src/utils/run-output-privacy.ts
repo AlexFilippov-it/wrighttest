@@ -66,7 +66,7 @@ export function hasArtifactSensitiveStep(step: unknown): boolean {
   const item = record(step);
   if (!item) return false;
   return hasCredentialBrowserStep(item) || item.secret === true ||
-    item.action === 'captureValue' || item.action === 'httpRequest' ||
+    item.action === 'captureValue' || item.action === 'httpRequest' || item.action === 'uploadFile' || item.action === 'downloadAssert' ||
     (item.action === 'executeSql' && Boolean(item.saveResultAs)) ||
     (item.action === 'goto' && hasArtifactSensitiveUrl(item.value));
 }

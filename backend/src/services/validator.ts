@@ -78,6 +78,12 @@ export async function validateSteps(
   device?: string,
   storageState?: AuthStorageState
 ): Promise<ValidationReport> {
+  // Quality operations have their own native runtime/permission gates. In particular
+  // never navigate or click a file-bearing Check while validating the editor save.
+  if (steps.some(step=>['compareScreenshot','accessibilityAudit','uploadFile','downloadAssert'].includes(step.action))) {
+    const results:StepValidationResult[]=steps.map((step,index)=>{const issue=validateStepRequirements(step);return issue?{index,status:'action_failed',error:issue.message}:{index,status:'skipped',suggestion:'Quality steps are verified during an explicitly started native Run.'};});
+    return {valid:results.every(r=>r.status==='skipped'),results};
+  }
   const results: StepValidationResult[] = [];
   const canNavigateInitialUrl = !hasUnresolvedVariables(url);
   let pageKnown = canNavigateInitialUrl;

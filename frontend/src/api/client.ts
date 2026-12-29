@@ -456,10 +456,11 @@ export const runTest = (testId: string, dataCaseIndex?: number) =>
     )
     .then((r) => r.data);
 
-export const runTestWithEnvironment = (testId: string, environmentId?: string, dataCaseIndex?: number) =>
+export const runTestWithEnvironment = (testId: string, environmentId?: string, dataCaseIndex?: number, confirmSyntheticUpload?: boolean) =>
   api
     .post<{ testRunId: string; jobId?: string; status: string }>(`/tests/${testId}/run`, {
       ...(environmentId ? { environmentId } : {}),
+      ...(confirmSyntheticUpload === true ? { confirmSyntheticUpload: true } : {}),
       ...(dataCaseIndex === undefined ? {} : { dataCaseIndex })
     })
     .then((r) => r.data);

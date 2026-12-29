@@ -23,10 +23,29 @@ export type StepAction =
   | 'generateData'
   | 'captureValue'
   | 'httpRequest'
-  | 'sharedBlockRef';
+  | 'sharedBlockRef'
+  | 'compareScreenshot'
+  | 'accessibilityAudit'
+  | 'uploadFile'
+  | 'downloadAssert';
 
+export type AccessibilityTag = 'wcag2a' | 'wcag2aa' | 'wcag21a' | 'wcag21aa' | 'wcag22a' | 'wcag22aa';
+export type AccessibilityImpact = 'minor' | 'moderate' | 'serious' | 'critical';
+export type AccessibilityOptions = { tags: AccessibilityTag[]; blockingImpacts: AccessibilityImpact[] };
+export type QualityVerdict = 'PASS' | 'FAIL' | 'ERROR';
+export type AccessibilityRule = { id: string; impact: AccessibilityImpact | null; description: string; count: number; paths: string[] };
+export type AccessibilityResult = { verdict: QualityVerdict; code: string | null; version: 1; engine: 'axe-core'; engineVersion: string; profile: 'wcag-tags'; scope: 'document' | 'region'; limitations: string[]; blockingViolationCount: number; tags: AccessibilityTag[]; blockingImpacts: AccessibilityImpact[]; effectiveRules: string[]; violations: AccessibilityRule[]; passes: AccessibilityRule[]; incomplete: AccessibilityRule[]; inapplicable: AccessibilityRule[] };
+export type FileResult = { kind: 'UPLOAD' | 'DOWNLOAD'; verdict: QualityVerdict; code: string; assetId?: string; sizeBytes?: number; filenameMatched?: boolean; hashMatched?: boolean; mime: 'NOT_VERIFIED' };
+
+export type VisualOptions = { baselineId?: string; scope: 'viewport' | 'element'; masks?: string[]; maxDiffRatio: number; pixelThreshold: number };
+export type VisualProfile = Record<string, unknown>;
+export type VisualResult = { status: 'BASELINE_REQUIRED' | QualityVerdict; code?: string | null; baselineVersionId?: string; candidateId?: string; diffPixels?: number; diffRatio?: number; totalPixels?: number; profile?: VisualProfile; imageEvidence: 'AVAILABLE' | 'RESTRICTED' | 'UNAVAILABLE' };
 export interface Step {
   action: StepAction;
+  visual?: VisualOptions;
+  accessibility?: AccessibilityOptions;
+  upload?: { assetId: string; mutationUrl?: string };
+  download?: { filename: string; sha256?: string; minBytes?: number; maxBytes?: number };
   sharedBlockId?: string;
   stepInstanceId?: string;
   generator?: 'username' | 'email' | 'password' | 'uuid' | 'string' | 'number' | 'boolean' | 'date' | 'timestamp' | 'pattern';
@@ -501,6 +520,9 @@ export interface TestRun {
     durationMs: number;
     screenshot?: string | null;
     error?: string | null;
+    visual?: VisualResult;
+    accessibility?: AccessibilityResult;
+    file?: FileResult;
     generated?: { variableName: string; generator: string; secret: boolean; value?: string | number | boolean };
     captured?: { variableName: string; source: string; type: string; secret: boolean; createdByStep: number; value?: string | number | boolean | null | Record<string, unknown> | unknown[] };
     database?: {

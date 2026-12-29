@@ -16,10 +16,10 @@ export async function nativeDefinitionBinding(tx:Prisma.TransactionClient,testId
  if(!test||environmentId&&!environment)throw new Error('Check or Environment no longer available.');
  return genericDigest({test,environment,blocks,variables,connections,auth,bindings});
 }
-export async function createNativeCheckRunRows(tx:Prisma.TransactionClient,test:Pick<Test,'id'|'projectId'|'testData'>,opts:{environmentId?:string|null;dataCaseIndex?:number;scheduleId?:string;executionInvocationId?:string;source?:string}){
+export async function createNativeCheckRunRows(tx:Prisma.TransactionClient,test:Pick<Test,'id'|'projectId'|'testData'>,opts:{environmentId?:string|null;dataCaseIndex?:number;scheduleId?:string;executionInvocationId?:string;source?:string;fileUploadApproval?:Prisma.InputJsonValue}){
  const cases=getTestDataCases(test.testData);
  if((cases.length>0&&opts.dataCaseIndex===undefined)||(!cases.length&&opts.dataCaseIndex!==undefined))throw new Error('Select an enabled Test Data case before executing.');
  const dc=opts.dataCaseIndex===undefined?null:buildDataCaseSnapshot(test.testData,opts.dataCaseIndex);
  const definitionBinding=await nativeDefinitionBinding(tx,test.id,test.projectId,opts.environmentId);
- return tx.testRun.create({data:{testId:test.id,status:'PENDING',environmentId:opts.environmentId,scheduleId:opts.scheduleId,executionInvocationId:opts.executionInvocationId,definitionBinding,executionSource:opts.source??'UI_OR_API',...(dc?{...dc,dataCaseVariables:dc.dataCaseVariables as Prisma.InputJsonValue}:{})}});
+ return tx.testRun.create({data:{testId:test.id,status:'PENDING',environmentId:opts.environmentId,scheduleId:opts.scheduleId,executionInvocationId:opts.executionInvocationId,definitionBinding,executionSource:opts.source??'UI_OR_API',...(opts.fileUploadApproval?{fileUploadApproval:opts.fileUploadApproval}:{}),...(dc?{...dc,dataCaseVariables:dc.dataCaseVariables as Prisma.InputJsonValue}:{})}});
 }

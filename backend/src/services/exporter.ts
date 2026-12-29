@@ -299,6 +299,11 @@ function stepToCode(step: Step, variables: Record<string, string>, useEnvVars: b
       return `${indent}await expect(${selectorExpr}).toHaveCount(Number(${expectedExpr}));`;
     case 'waitForSelector':
       return `${indent}await ${selectorExpr}.waitFor();`;
+    case 'compareScreenshot':
+    case 'accessibilityAudit':
+    case 'uploadFile':
+    case 'downloadAssert':
+      return `${indent}throw new Error('WrightTest native quality step requires the scoped WrightTest runner; use the native CLI.');`;
     default:
       return `${indent}// Unknown step: ${(step as Step).action}`;
   }

@@ -175,6 +175,11 @@ export class RunResultSecretRedactor {
       // locator diagnostics. Do not retain candidate identifiers on that run.
       delete result.locatorRepairObservation;
       delete result.smartHealingBaseline;
+      // Quality summaries are structured metrics only in sensitive runs; no
+      // visual profile/locator or screenshot capability is carried forward.
+      const visual=object(row.visual);if(visual){const {profile:_profile,candidateId:_candidate,...safe}=visual;result.visual={...safe,imageEvidence:'RESTRICTED'};}
+      const accessibility=object(row.accessibility);if(accessibility){const scrub=(value:unknown)=>list(value).map(item=>{const entry=object(item);return entry?{...entry,description:cleanText(entry.description),paths:this.incomplete?[]:list(entry.paths).map(cleanText)}:item;});result.accessibility={...accessibility,violations:scrub(accessibility.violations),passes:scrub(accessibility.passes),incomplete:scrub(accessibility.incomplete),inapplicable:scrub(accessibility.inapplicable)};}
+
       if ('target' in row) result.target = cleanText(row.target);
       if ('error' in row) result.error = cleanText(row.error);
       if ('captured' in row) result.captured = cleanCapture(row.captured);

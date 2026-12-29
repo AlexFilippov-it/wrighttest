@@ -58,6 +58,10 @@ Review each section, dependency, assertion, capture and actual Run. A generated 
 
 See [HTTP/API testing](api-testing.md), [database testing](database-testing.md), and [user guide](user-guide.md).
 
+### Author Visual Quality steps (v0.8.0 candidate)
+
+Ask to create a saved Browser quality Check or insert a specific quality step with a grounded target: compare a unique product region while masking the supplied changing timestamp; audit serious/critical accessibility violations; download and assert a separately supplied expected filename/hash; use a registered synthetic file reference and real input locator. Review the typed draft and preserve all previous business assertions. AI never approves a baseline, resolves an unknown expected hash from observation, weakens a threshold, drops a rule, launches an unapproved write or sees raw bytes/images. Ordinary-only quality authoring requires exact human-supplied safe selectors and remains explicitly UNVERIFIED until actual separate native execution. If a target is missing or ambiguous, the supported path is clarification, not a guessed selector. For visual baseline capture and file execution use the separately approved eligible ordinary human Check run; a protected or CI path cannot switch to ordinary automatically. See [Visual Quality runner capabilities](visual-quality.md).
+
 ### Import a reviewed API workflow (v0.7.0 candidate)
 
 Use **Import API Tests** to prepare a selected safe preview from an existing API description or retained Browser API observation. From the unapplied preview choose **Copy selected import details for AI Workspace** and include the exact operations/expected statuses in a plain-language authoring request. Provide actual required business values, an explicit schema choice, typed capture, and known read-only SQL alias/table where relevant. The model receives a bounded import inventory, not raw credentials or imported scripts; the backend materializes the selected request/contract rather than trusting invented endpoints. Review the native saved draft in the same project/Environment and confirm a separate authorized run.

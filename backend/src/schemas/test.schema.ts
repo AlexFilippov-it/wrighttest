@@ -153,10 +153,14 @@ export const StepSchema = z.object({
     'assertDatabaseResult',
     'generateData',
     'captureValue'
-    ,'httpRequest', 'sharedBlockRef'
+    ,'httpRequest', 'sharedBlockRef', 'compareScreenshot', 'accessibilityAudit', 'uploadFile', 'downloadAssert'
   ]),
   sharedBlockId: z.string().min(1).optional(),
   stepInstanceId: z.string().min(1).max(128).optional(),
+  visual: z.strictObject({ baselineId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).optional(), scope:z.enum(['viewport','element']), masks:z.array(z.string().min(1).max(1024).refine(v=>!/[\r\n\x00]/.test(v)&&!v.includes('{{'))).max(8).optional(), maxDiffRatio:z.number().min(0).max(1), pixelThreshold:z.number().min(0).max(1) }).optional(),
+  accessibility: z.strictObject({ tags:z.array(z.enum(['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22a','wcag22aa'])).min(1).max(6).refine(v=>new Set(v).size===v.length), blockingImpacts:z.array(z.enum(['minor','moderate','serious','critical'])).min(1).max(4).refine(v=>new Set(v).size===v.length) }).optional(),
+  upload: z.strictObject({assetId:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), mutationUrl:z.string().max(512).refine(v=>{try {const u=new URL(v);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password&&!u.search&&!u.hash&&!/[{}]/.test(v)&&u.href===v;}catch{return false;}}).optional()}).optional(),
+  download: z.strictObject({filename:z.string().max(100).regex(/^[A-Za-z0-9][A-Za-z0-9._ -]*[A-Za-z0-9]$|^[A-Za-z0-9]$/).refine(v=>!v.includes('..')&&!/[. ]$/.test(v)&&!(/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(v))&&!/(?:password|passwd|secret|credential|api[-_]?key|bearer[-_]?token)/i.test(v)),sha256:z.string().regex(/^[a-f0-9]{64}$/).optional(),minBytes:z.number().int().min(1).max(1048576).optional(),maxBytes:z.number().int().min(1).max(1048576).optional()}).refine(v=>(v.minBytes??1)<=(v.maxBytes??1048576)).optional(),
   generator: z.enum(GENERATORS).optional(),
   generatorOptions: z.record(z.string().max(64), z.union([z.string().max(512), z.number().finite(), z.boolean()])).refine((options) => Object.keys(options).length <= 20).optional(),
   saveAs: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/).optional(),
@@ -198,6 +202,15 @@ export const StepSchema = z.object({
     })
     .optional()
 }).superRefine((step, ctx) => {
+  const fields = [['compareScreenshot','visual'],['accessibilityAudit','accessibility'],['uploadFile','upload'],['downloadAssert','download']] as const;
+  for(const [action,field] of fields) if((step.action===action)!==Boolean(step[field])) ctx.addIssue({code:z.ZodIssueCode.custom,message:'Quality configuration must match the step action.',path:[field]});
+  if(step.action==='compareScreenshot'){
+    if(step.stepInstanceId&&!/^[A-Za-z0-9_-]{1,128}$/.test(step.stepInstanceId))ctx.addIssue({code:z.ZodIssueCode.custom,message:'A stable visual step ID is required.',path:['stepInstanceId']});
+    if(step.visual?.scope==='element'&&!step.selector?.trim())ctx.addIssue({code:z.ZodIssueCode.custom,message:'Visual element selector required.',path:['selector']});
+    if(step.visual?.scope==='viewport'&&step.selector)ctx.addIssue({code:z.ZodIssueCode.custom,message:'Viewport capture must not have a target selector.',path:['selector']});
+  }
+  if((step.action==='uploadFile'||step.action==='downloadAssert')&&!step.selector?.trim())ctx.addIssue({code:z.ZodIssueCode.custom,message:'File step target required.',path:['selector']});
+  if(fields.some(([action])=>step.action===action)&&(step.selector?.includes('{{')||step.selectorCandidates?.length||step.options?.nth!==undefined))ctx.addIssue({code:z.ZodIssueCode.custom,message:'Quality steps require an exact unique non-templated locator.',path:['selector']});
   if (step.action === 'sharedBlockRef' && !step.sharedBlockId) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'A Shared Block reference is required.', path: ['sharedBlockId'] });
   }

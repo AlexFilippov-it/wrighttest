@@ -16,11 +16,11 @@ import {
   Tag,
   Tooltip,
   Typography,
-  Descriptions
+  Descriptions, message
 } from 'antd';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { getRun, runTest, runTestWithEnvironment } from '../api/client';
+import { getProject, getRun, runTest, runTestWithEnvironment } from '../api/client';
 import AppHeader from '../components/AppHeader';
 import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
@@ -28,6 +28,8 @@ import RunStatusBadge from '../components/RunStatusBadge';
 import RunReportButtons from '../components/RunReportButtons';
 import BrowserApiObservations from '../components/BrowserApiObservations';
 import RunStepResultCard from '../components/RunStepResultCard';
+import QualityRunDetails from '../components/QualityRunDetails';
+import { confirmManualUpload } from '../utils/synthetic-upload-confirmation';
 import StatusBadge from '../design-system/StatusBadge';
 import '../components/database-testing.css';
 import type { RunStatus, Step, StepAction, TestRun } from '../types';
@@ -49,6 +51,9 @@ type StepResultRow = {
   durationMs?: number | null;
   screenshot?: string | null;
   error?: string | null;
+  visual?: NonNullable<NonNullable<TestRun['stepResults']>[number]['visual']>;
+  accessibility?: NonNullable<NonNullable<TestRun['stepResults']>[number]['accessibility']>;
+  file?: NonNullable<NonNullable<TestRun['stepResults']>[number]['file']>;
   database?: NonNullable<NonNullable<TestRun['stepResults']>[number]['database']>;
   http?: NonNullable<NonNullable<TestRun['stepResults']>[number]['http']>;
   generated?: NonNullable<NonNullable<TestRun['stepResults']>[number]['generated']>;
@@ -138,6 +143,7 @@ function buildStepRows(run: TestRun, t: (key: string) => string): StepResultRow[
       durationMs: stepResult.durationMs,
       screenshot: stepResult.screenshot ?? undefined,
       error: stepResult.error ?? undefined,
+      visual:stepResult.visual, accessibility:stepResult.accessibility, file:stepResult.file,
       database: stepResult.database,
       http: stepResult.http,
       generated: stepResult.generated,
@@ -210,6 +216,7 @@ export default function RunResultPage() {
   const { runId } = useParams<{ runId: string }>();
   const { setProject: setShellProject } = useAppShell();
   const [run, setRun] = useState<TestRun | null>(null);
+  const [canApproveBaseline,setCanApproveBaseline]=useState(false);
   const [rerunning, setRerunning] = useState(false);
   const [expandedStepKeys, setExpandedStepKeys] = useState<number[]>([]);
   const [expandedMobileStep, setExpandedMobileStep] = useState<number | null>(null);
@@ -245,6 +252,7 @@ export default function RunResultPage() {
     };
   }, [run?.test?.project, setShellProject]);
 
+  useEffect(()=>{let active=true;setCanApproveBaseline(false);const projectId=run?.test?.project?.id??run?.test?.projectId;if(projectId)void getProject(projectId).then(project=>{if(active)setCanApproveBaseline(project.currentUserRole==='OWNER');}).catch(()=>undefined);return()=>{active=false;};},[run?.test?.project?.id,run?.test?.projectId]);
   const isActive = run?.status === 'PENDING' || run?.status === 'RUNNING';
   const totalSteps = run?.totalSteps ?? run?.screenshots.length ?? run?.stepResults?.length ?? 0;
   const currentStep = run?.currentStep ?? (run?.screenshots.length ?? 0);
@@ -357,11 +365,10 @@ export default function RunResultPage() {
     if (!run) return;
     setRerunning(true);
     try {
-      const nextRun = run.environmentId
-        ? await runTestWithEnvironment(run.testId, run.environmentId, run.dataCaseIndex ?? undefined)
-        : await runTest(run.testId, run.dataCaseIndex ?? undefined);
+      const consent=await confirmManualUpload(run.testId,t);if(consent===null)return;
+      const nextRun = await runTestWithEnvironment(run.testId, run.environmentId??undefined, run.dataCaseIndex??undefined,consent);
       navigate(`/runs/${nextRun.testRunId}`);
-    } finally {
+    } catch { message.error(t('project.checkStartFailed')); } finally {
       setRerunning(false);
     }
   };
@@ -652,7 +659,7 @@ export default function RunResultPage() {
                     generated: undefined,
                     captured: undefined,
                     database: undefined,
-                    http: undefined
+                    http: undefined, visual:undefined, accessibility:undefined, file:undefined
                   }))).map((result) => {
                     const row = stepRows.find((item) => item.step === result.index + 1);
                     const stepNumber = result.index + 1;
@@ -669,6 +676,7 @@ export default function RunResultPage() {
                       target={row?.target ?? result.target ?? '—'}
                       statusLabel={statusLabel}
                       screenshotUrl={result.screenshot ? resolveBackendUrl(result.screenshot.startsWith('/api/artifacts?ticket=') ? result.screenshot : `/screenshots/${result.screenshot}`) : undefined}
+                      projectId={run.test?.project?.id ?? run.test?.projectId ?? undefined} testId={run.testId} environmentId={run.environmentId??undefined} canApprove={canApproveBaseline}
                       highlighted={result.status === 'failed' && failedStepIndex === stepNumber}
                       expanded={expandedMobileStep === stepNumber}
                       onToggle={() => setExpandedMobileStep((current) => current === stepNumber ? null : stepNumber)}
@@ -765,10 +773,11 @@ export default function RunResultPage() {
                           {record.http.assertions.length > 0 && <div><Text type="secondary">{t('http.assertions')}</Text><div style={{ display: 'grid', gap: 4 }}>{record.http.assertions.map((assertion, assertionIndex) => <Space key={assertionIndex} wrap><Tag color={assertion.passed ? 'success' : 'error'}>{t(`http.assertion.${assertion.type}`)}</Tag><Text>{assertion.message}</Text></Space>)}</div></div>}
                           {record.http.captures.length > 0 && <div><Text type="secondary">{t('http.capture')}</Text><Descriptions size="small" column={{ xs: 1, sm: 2 }} items={record.http.captures.map((capture) => ({ key: capture.variableName, label: `{{${capture.variableName}}}`, children: `${capture.type}${capture.secret ? ` · ${t('http.secret')}` : ''}` }))} /></div>}
                         </div>}
+                        {(record.visual||record.accessibility||record.file)&&<QualityRunDetails result={record} step={record.stepDefinition} projectId={run.test?.project?.id??run.test?.projectId??undefined} testId={run.testId} environmentId={run.environmentId??undefined} canApprove={canApproveBaseline}/>}
                         {record.error && <Alert type="error" showIcon message={record.error} />}
                       </div>;
                     },
-                    rowExpandable: (record) => Boolean(record && (record.generated || record.captured || record.stepDefinition?.action === 'executeSql' || record.database || record.stepDefinition?.sql || record.http || record.stepDefinition?.action === 'httpRequest'))
+                    rowExpandable: (record) => Boolean(record && (record.visual || record.accessibility || record.file || record.generated || record.captured || record.stepDefinition?.action === 'executeSql' || record.database || record.stepDefinition?.sql || record.http || record.stepDefinition?.action === 'httpRequest'))
                   }}
                   columns={[
                     {

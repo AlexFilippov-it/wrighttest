@@ -40,6 +40,7 @@ import HttpRequestEditor from './HttpRequestEditor';
 import SharedBlockUsageLink from './SharedBlockUsageLink';
 import { safeHttpUrl } from '../utils/safe-display';
 import './database-testing.css';
+import QualityStepFields, { accessibilityDefaults, isQualityAction, visualDefaults, newVisualStepId } from './QualityStepFields';
 
 const { Text } = Typography;
 
@@ -67,6 +68,10 @@ const ACTION_OPTIONS: ActionOption[] = [
   { value: 'press', icon: <KeyOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
   { value: 'keyboardPress', icon: <KeyOutlined />, group: 'Actions', needsSelector: false, needsValue: true, needsExpected: false },
   { value: 'selectOption', icon: <UnorderedListOutlined />, group: 'Actions', needsSelector: true, needsValue: true, needsExpected: false },
+  { value: 'compareScreenshot', icon: <EyeOutlined />, group: 'Assertions', needsSelector: false, needsValue: false, needsExpected: false },
+  { value: 'accessibilityAudit', icon: <CheckSquareOutlined />, group: 'Assertions', needsSelector: false, needsValue: false, needsExpected: false },
+  { value: 'uploadFile', icon: <FileTextOutlined />, group: 'Actions', needsSelector: true, needsValue: false, needsExpected: false },
+  { value: 'downloadAssert', icon: <FileTextOutlined />, group: 'Assertions', needsSelector: true, needsValue: false, needsExpected: false },
   { value: 'assertVisible', icon: <EyeOutlined />, group: 'Assertions', needsSelector: true, needsValue: false, needsExpected: false },
   { value: 'assertHidden', icon: <EyeInvisibleOutlined />, group: 'Assertions', needsSelector: true, needsValue: false, needsExpected: false },
   { value: 'assertText', icon: <FileTextOutlined />, group: 'Assertions', needsSelector: true, needsValue: false, needsExpected: true },
@@ -94,6 +99,9 @@ interface Props {
   testDataVariableNames?: string[];
   databaseConnections?: DatabaseConnection[];
   projectId?: string;
+  environmentId?: string;
+  testId?: string;
+  canApproveBaseline?: boolean;
   defaultDatabaseConnectionId?: string;
   sharedBlocks?: SharedBlock[];
   sharedBlocksLoading?: boolean;
@@ -203,7 +211,7 @@ function parameterType(value: SqlParameterValue): SqlParameterType {
   return /^\{\{[A-Z][A-Z0-9_]*\}\}$/.test(value) ? 'variable' : 'string';
 }
 
-export default function StepEditor({ steps, onChange, readOnly = false, validationResults, stepIssues = [], variableNames = [], projectVariables = [], testDataVariableNames = [], databaseConnections = [], projectId, defaultDatabaseConnectionId, sharedBlocks = [], sharedBlocksLoading = false, sharedBlocksError = false, allowSharedBlocks = false, onRetrySharedBlocks, onDetachSharedBlock }: Props) {
+export default function StepEditor({ steps, onChange, readOnly = false, validationResults, stepIssues = [], variableNames = [], projectVariables = [], testDataVariableNames = [], databaseConnections = [], projectId, environmentId, testId, canApproveBaseline, defaultDatabaseConnectionId, sharedBlocks = [], sharedBlocksLoading = false, sharedBlocksError = false, allowSharedBlocks = false, onRetrySharedBlocks, onDetachSharedBlock }: Props) {
   const { t } = useTranslation();
   const [collapsedSteps, setCollapsedSteps] = useState<Set<string>>(() => new Set());
   const [stepUiIds, setStepUiIds] = useState<string[]>(() => steps.map((step) => createStepUiId(step)));
@@ -274,6 +282,9 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
     const cloned = { ...steps[index] };
     if (cloned.action === 'sharedBlockRef') {
       cloned.stepInstanceId = createStepUiId();
+    } else if (cloned.action === 'compareScreenshot') {
+      cloned.stepInstanceId = newVisualStepId();
+      if (cloned.visual) cloned.visual = {...cloned.visual, baselineId:undefined};
     }
     const nextSteps = [...steps];
     nextSteps.splice(index + 1, 0, cloned);
@@ -656,10 +667,24 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
                       openBlockPicker(index);
                       return;
                     }
+                    if (isQualityAction(action) && action !== step.action) {
+                      const configured:Step = {action};
+                      if (action === 'compareScreenshot') {configured.stepInstanceId=newVisualStepId();configured.visual=visualDefaults;}
+                      if (action === 'accessibilityAudit') configured.accessibility=accessibilityDefaults;
+                      if (action === 'uploadFile') configured.upload={assetId:''};
+                      if (action === 'downloadAssert') configured.download={filename:'',minBytes:1,maxBytes:1048576};
+                      if (action === 'uploadFile' || action === 'downloadAssert') configured.selector=step.secret ? '' : step.selector ?? '';
+                      onChange(steps.map((candidate,idx)=>idx===index?configured:candidate));
+                      return;
+                    }
                     updateStep(index, {
                       action,
                       sharedBlockId: undefined,
-                      stepInstanceId: undefined,
+                      stepInstanceId: action === 'compareScreenshot' ? newVisualStepId() : undefined,
+                      visual: action === 'compareScreenshot' ? visualDefaults : undefined,
+                      accessibility: action === 'accessibilityAudit' ? accessibilityDefaults : undefined,
+                      upload: action === 'uploadFile' ? {assetId:''} : undefined,
+                      download: action === 'downloadAssert' ? {filename:'',minBytes:1,maxBytes:1048576} : undefined,
                       ...(action === 'generateData' && step.action !== 'generateData' ? { generator: 'username', generatorOptions: { prefix: 'user_', length: 16, charset: 'lowercase-digits' }, saveAs: 'USERNAME', secret: false, replace: false } : {}),
                       ...(action === 'captureValue' && step.action !== 'captureValue' ? { captureSource: 'text', selector: '', saveAs: 'CAPTURED_VALUE', secret: false, replace: false } : {}),
                       ...(action === 'executeSql' || action === 'assertDatabaseResult'
@@ -1064,6 +1089,8 @@ export default function StepEditor({ steps, onChange, readOnly = false, validati
               </div>}
 
               {isHttpRequestStep && <HttpRequestEditor step={step} variableNames={availableVariableNames} readOnly={readOnly} onChange={(http) => updateStep(index, { http })} />}
+
+              {isQualityAction(step.action) && <div style={{flex:'1 1 100%',minWidth:0}}><QualityStepFields step={step} onChange={patch=>updateStep(index,patch)} readOnly={readOnly} projectId={projectId} environmentId={environmentId} testId={testId} canApproveBaseline={canApproveBaseline}/></div>}
 
               {needsSelector && (
                 <div style={{ flex: '1 1 320px', minWidth: 0 }}>

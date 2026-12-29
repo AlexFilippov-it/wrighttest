@@ -1,6 +1,6 @@
 {
   "name": "wrighttest",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "AI-powered, self-hosted test automation platform built on Playwright",
   "private": true,
   "homepage": "https://wrighttest.com",

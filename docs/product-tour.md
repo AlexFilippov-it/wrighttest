@@ -2,6 +2,36 @@
 
 Selected product screens use a separate synthetic demo project and the real running application. The release captures are 1440 × 900 viewport images, not full-page scroll captures. Results represent the particular demonstrated Checks and observations, not a universal success rate. See [screenshot workflow](screenshot-workflow.md).
 
+## Visual Quality (v0.8.0 local candidate)
+
+The new native Browser quality steps support eligible human-approved baseline comparison, automated accessibility audit, registered synthetic upload and verified download events. [Runner capabilities](visual-quality.md) · [Visual regression](visual-regression.md) · [Accessibility](accessibility-testing.md) · [Browser files](browser-file-testing.md). Actual English 1440 × 900 captures from the disposable synthetic candidate:
+
+![Owner approves an actual visual baseline capture with an explicit reason](release/v0.8.0/screenshots/visual-baseline-approval.png)
+
+*Baseline approval is independent of capture; a missing baseline is not a successful comparison.*
+
+![Actual visual regression failure showing the baseline-bound highlighted difference](release/v0.8.0/screenshots/visual-mismatch-diff.png)
+
+*CSS changed 247,653 of 285,600 compared pixels (86.7132%); the heading assertion remained green while the visual assertion failed.*
+
+| Synthetic upload | Download verification |
+|---|---|
+| ![Actual upload file assignment and independent application acceptance assertion passed](release/v0.8.0/screenshots/upload-verification.png) | ![Actual download of 89 bytes with filename/hash matching and MIME not verified](release/v0.8.0/screenshots/download-verification.png) |
+
+*Only the known fixture was submitted, after explicit approval; the finished download passed independent expected filename/hash assertions. MIME is not verified.*
+
+![Actual isolated accessibility scan exposes one critical missing-label finding and structured safe rule metadata](release/v0.8.0/screenshots/accessibility-findings.png)
+
+*The intentional missing label returned the actual axe rule label, critical impact, count 1. The corrected synthetic counterpart passed with zero incomplete results; neither generated raw image evidence.*
+
+![Actual GPT-6 Luna draft with visual mask, accessibility audit, unverified locators and explicit pending approval](release/v0.8.0/screenshots/ai-quality-plan.png)
+
+*The model produced a typed authoring-only draft with an honest unverified locator state, missing-baseline guidance and separate human run requirements. This plan capture is not itself execution evidence.*
+
+![Actual GPT-6 Luna exact download verification insertion, expected fixture filename and hash, before approval](release/v0.8.0/screenshots/ai-quality-insert.png)
+
+*After explicit approval, this single insertion saved the same Check without changing the existing assertions. The same saved Check then passed and repeated natively with baseline comparison, accessibility and actual download filename/hash checks; model count stayed unchanged during execution.*
+
 ## Intelligent API Testing (v0.7.0 local candidate)
 
 Actual English 1440 × 900 captures from the authorized synthetic fixture. No hosted CI or simulated success image is shown.

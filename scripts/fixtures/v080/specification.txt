@@ -1,0 +1,4 @@
+WrightTest synthetic specification v1
+Product: Sample lamp
+SKU: lamp-001
+Price: 3200 RUB

@@ -1,6 +1,6 @@
 {
   "name": "backend",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -29,6 +29,7 @@
     "ai": "6.0.353",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
+    "axe-core": "4.10.3",
     "bcrypt": "^6.0.0",
     "bullmq": "^5.76.4",
     "dotenv": "^16.4.7",
@@ -40,7 +41,9 @@
     "node-cron": "^4.2.1",
     "node-sql-parser": "^5.4.0",
     "pg": "^8.23.1",
+    "pixelmatch": "7.1.0",
     "playwright": "1.61.0",
+    "pngjs": "7.0.0",
     "prisma": "^6.19.3",
     "uuid": "^11.1.1",
     "yaml": "2.9.1",
@@ -52,6 +55,7 @@
     "@types/node": "^22.13.10",
     "@types/node-cron": "^3.0.11",
     "@types/pg": "^8.23.1",
+    "@types/pngjs": "6.0.5",
     "@types/uuid": "^10.0.0",
     "ts-node": "^10.9.2",
     "tsx": "^4.21.0",

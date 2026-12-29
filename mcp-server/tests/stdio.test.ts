@@ -62,7 +62,7 @@ test('stdio client lists projects, creates a check, queues it, and reads its res
 
   try {
     await client.connect(transport);
-    assert.equal(client.getServerVersion()?.version, '0.7.0');
+    assert.equal(client.getServerVersion()?.version, '0.8.0');
     const listedTools = await client.listTools();
     assert.equal(listedTools.tools.length, 32);
 
@@ -115,7 +115,7 @@ test('stdio Security profile exposes only its two tools and reads one synthetic 
   const client = new Client({ name: 'wrighttest-security-fixture', version: '1.0.0' });
   try {
     await client.connect(transport);
-    assert.equal(client.getServerVersion()?.version, '0.7.0');
+    assert.equal(client.getServerVersion()?.version, '0.8.0');
     assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(), ['get_security_context', 'get_security_details']);
     const result = await client.callTool({ name: 'get_security_context', arguments: securityFixtureIdentity });
     assert.equal(result.isError, undefined);

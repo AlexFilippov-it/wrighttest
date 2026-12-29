@@ -49,6 +49,11 @@ import { createPassiveSecurityCollector } from '../services/passive-security-col
 import { readPassiveBrowserDetails } from '../utils/passive-browser-details';
 import { captureBrowserValue } from '../services/value-capture';
 import { generateTestDataValue, isSecretGeneratorStep } from '../services/test-data-generators';
+import {auditAccessibility,type AccessibilityAuditReport} from '../services/accessibility-audit';
+import {executeVisualStep,finalizeVisualEvidence} from '../services/visual-runner';
+import {cleanupExpiredVisualCaptures} from '../services/visual-store';
+import {VisualStepError,type VisualRunSummary,type VisualPendingEvidence} from '../services/visual-types';
+import {assertBrowserFileRunPolicy,createBrowserFileDirectory,attachBrowserFileRequestGuard,runBrowserUpload,runBrowserDownload,removeBrowserFileDirectory,expireBrowserFileFixtures,type FileStepResult} from '../services/browser-files';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import {
   buildActionCandidates,
@@ -215,6 +220,9 @@ type RunStepResult = {
   smartHealingBaseline?: SmartHealingBaseline;
   optionalTelemetryBlocked?:number;
   database?: SqlExecutionSummary;
+  visual?: VisualRunSummary;
+  accessibility?: AccessibilityAuditReport;
+  file?: FileStepResult;
   http?: HttpExecutionSummary;
   generated?: { variableName: string; generator: string; secret: boolean; value?: string | number | boolean };
   captured?: { variableName: string; source: NonNullable<Step['captureSource']> | 'sql'; type: string; secret: boolean; createdByStep: number; value?: string | number | boolean | null | Record<string, unknown> | unknown[] };
@@ -249,6 +257,10 @@ async function runTest(job: Job<TestJobData>) {
   // Ordinary worker retry semantics are unchanged. A Workspace job may have
   // already contacted its approved target: never replay an uncertain run.
   if(workspaceOwnedRun&&runSnapshot.status!=='PENDING')return;
+  if(runSnapshot.fileUploadApproval&&runSnapshot.status!=='PENDING'){
+    if(runSnapshot.status==='RUNNING')await completeSuiteChild(testRunId,'FAILED',[],{status:'FAILED',failureKind:'UNCERTAIN',error:'Worker lost the upload result; it was not replayed.',finishedAt:new Date()});
+    return;
+  }
   if (runSnapshot.suiteRun?.status === 'CANCELLED') {
     await prisma.testRun.updateMany({
       where: { id: testRunId, status: 'PENDING' },
@@ -259,7 +271,7 @@ async function runTest(job: Job<TestJobData>) {
 
   const claimed = await prisma.testRun.updateMany({ where: { id: testRunId, status: 'PENDING' }, data: { status: 'RUNNING' } });
   if (claimed.count === 0) {
-    if(workspaceOwnedRun||executionOwnedRun)return;
+    if(workspaceOwnedRun||executionOwnedRun||runSnapshot.fileUploadApproval)return;
     const latest = await prisma.testRun.findUnique({ where: { id: testRunId }, select: { status: true } });
     if (latest?.status !== 'RUNNING') return;
   }
@@ -280,6 +292,15 @@ async function runTest(job: Job<TestJobData>) {
     console.warn(`[Worker] Unknown device "${test.device}", using desktop`);
   }
 
+  const hasQualitySteps=steps.some(s=>['compareScreenshot','accessibilityAudit','uploadFile','downloadAssert'].includes(s.action));
+  const hasFileSteps=steps.some(s=>['uploadFile','downloadAssert'].includes(s.action));
+  const visualPending:VisualPendingEvidence[]=[];
+  let downloadsPath:string|undefined;
+  let qualityScopeRevision:number|undefined;
+  let qualityRequestBudget=0,qualityRequests=0,qualityTimeout=0,qualityBlocked=false;
+  let fileAbort:AbortController|undefined,fileCancelPoll:ReturnType<typeof setInterval>|undefined;
+  let filePolicy:Awaited<ReturnType<typeof assertBrowserFileRunPolicy>>=null;
+  let fileGuard:Awaited<ReturnType<typeof attachBrowserFileRequestGuard>>|undefined;
   const screenshots: string[] = [];
   const stepResults: RunStepResult[] = [];
   const startedAt = Date.now();
@@ -308,7 +329,7 @@ async function runTest(job: Job<TestJobData>) {
   let failureKind:'ASSERTION'|'INFRASTRUCTURE'|'UNCERTAIN' = 'INFRASTRUCTURE';
   // An initiated write is never blindly replayed, even if a later read fails.
   let writeMayHaveOccurred=false;
-  let omitArtifactsForSecrets = executionOwnedRun || isAuthRefresh || steps.some((step) =>
+  let omitArtifactsForSecrets = executionOwnedRun || isAuthRefresh || hasFileSteps || steps.some((step) =>
     hasArtifactSensitiveStep(step) ||
     (step.action === 'generateData' && (isSecretGeneratorStep(step) || isSecretVariableName(step.saveAs ?? ''))) ||
     (Boolean(step.saveResultAs) && isSecretVariableName(step.saveResultAs ?? ''))
@@ -389,6 +410,30 @@ async function runTest(job: Job<TestJobData>) {
       omitArtifactsForSecrets = true;
       traceUnavailableReason = 'Trace and screenshots are omitted for runs using saved authentication.';
     }
+    if(hasQualitySteps){
+      if(isAuthRefresh||!runSnapshot.environmentId)throw new Error('QUALITY_SCOPE_REQUIRED');
+      const qualityScope=await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId}}});
+      if(!isCurrentScope(qualityScope)||!qualityScope)throw new Error('QUALITY_SCOPE_REQUIRED');
+      qualityScopeRevision=qualityScope.revision;qualityRequestBudget=Math.min(qualityScope.requestBudget,100);qualityTimeout=qualityScope.requestTimeoutMs;
+      if(!generic){
+        if(usesSavedAuthentication)throw new Error('QUALITY_PROTECTED_RUNTIME_REQUIRED');
+        for(const target of [test.url,...steps.filter(s=>s.action==='goto').map(s=>s.value??'')]){
+          if(target==='about:blank')continue;
+          if(target.includes('{{')||!qualityScope.origins.includes(exactOrigin(target)))throw new Error('QUALITY_SCOPE_DENIED');
+        }
+        if(steps.some(s=>s.action==='executeSql'||s.action==='assertDatabaseResult'||s.action==='httpRequest'))throw new Error('QUALITY_MIXED_CHECK_UNSUPPORTED');
+      }
+
+      if(!generic){const ns={projectId:test.projectId,environmentId:runSnapshot.environmentId};const [privateSettings,isolationSettings]=await Promise.all([prisma.privateExecutionConfiguration.findUnique({where:{projectId_environmentId:ns},select:{origins:true}}),prisma.browserIsolationConfiguration.findUnique({where:{projectId_environmentId:ns},select:{origins:true}})]);
+      const origins=new Set([test.url,...steps.filter(s=>s.action==='goto').map(s=>s.value??'')].flatMap(v=>{try{return [exactOrigin(v)];}catch{return [];}}));
+      if([...(privateSettings?.origins??[]),...(isolationSettings?.origins??[])].some(x=>origins.has(x)))throw new Error('QUALITY_PROTECTED_RUNTIME_REQUIRED');}
+
+    }
+    if(hasFileSteps){
+      filePolicy=await assertBrowserFileRunPolicy({projectId:test.projectId,environmentId:runSnapshot.environmentId!,steps,protectedRuntime:!!generic||usesSavedAuthentication||workspaceOwnedRun||executionOwnedRun||isAuthRefresh||resultSecrets.hasSensitiveValues||variableContext.getMetadata().some(v=>v.secret),approval:runSnapshot.fileUploadApproval});
+      if(!filePolicy)throw new Error('FILE_SCOPE_REQUIRED');
+      downloadsPath=await createBrowserFileDirectory();
+    }
     if(generic?.browserIsolation){
       console.log('[Worker] Starting approved isolated Browser runtime.');
       const iso=generic.browserIsolation, key='workspace:isolated-browser:project:'+generic.projectId, token=randomUUID();
@@ -426,13 +471,30 @@ async function runTest(job: Job<TestJobData>) {
       // Only pre-existing literal-loopback harness and ordinary Checks can
       // launch here; an isolated launch failure never reaches this branch.
       console.log('[Worker] Using '+getBrowserName()+' for test run '+testRunId);
-      browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:{});
+      browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:downloadsPath?{downloadsPath}:{});
     }
     context = await browser.newContext({
       ...deviceConfig,
-      ...(shop||generic?{serviceWorkers:'block' as const}:{}),
+      ...(shop||generic||hasQualitySteps?{serviceWorkers:'block' as const}:{}),
+      ...(hasFileSteps?{acceptDownloads:true}:{}),
       ...(storageState ? { storageState } : {})
     });
+    if(hasQualitySteps&&!generic&&!hasFileSteps){
+      // Ordinary quality-only Browser Check. The new assertion does not grant
+      // arbitrary network access. No cross-origin redirect or write fallback.
+      await context.routeWebSocket('**/*',ws=>{qualityBlocked=true;void ws.close();});
+      await context.route('**/*',async route=>{
+        try{
+          const request=route.request(),scope=await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId!}}});
+          if(!scope||!isCurrentScope(scope)||scope.revision!==qualityScopeRevision||!scope.origins.includes(exactOrigin(request.url()))||!['GET','HEAD','OPTIONS'].includes(request.method())||request.redirectedFrom()||++qualityRequests>qualityRequestBudget)throw Error();
+          const response=await route.fetch({maxRedirects:0,maxRetries:0,timeout:qualityTimeout});
+          if(response.status()>=300&&response.status()<400&&response.status()!==304)throw Error();
+          const current=await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId!}}});
+          if(!isCurrentScope(current)||current?.revision!==qualityScopeRevision)throw Error();
+          await route.fulfill({response});
+        }catch{qualityBlocked=true;await route.abort().catch(()=>undefined);}
+      });
+    }
     let allowedOrderPost=false,blockedShopTraffic=false,shopMutationAllowed=false;
     const shopGets=new Set<string>();
     if(shop)await context.routeWebSocket('**/*',ws=>{blockedShopTraffic=true;void ws.close();});
@@ -535,6 +597,11 @@ async function runTest(job: Job<TestJobData>) {
       if(origins.primary.size)browserObservations=createBrowserObservationCollector(context,origins,()=>currentStep,Boolean(isolatedRuntime));
     }
     const page = await context.newPage();
+    if(filePolicy&&downloadsPath){
+      fileAbort=new AbortController();
+      fileCancelPoll=setInterval(()=>{void prisma.testRun.findUnique({where:{id:testRunId},select:{status:true,suiteRun:{select:{status:true}}}}).then(row=>{if(!row||row.status!=='RUNNING'||row.suiteRun?.status==='CANCELLED')fileAbort?.abort();}).catch(()=>fileAbort?.abort());},500);fileCancelPoll.unref();
+      fileGuard=await attachBrowserFileRequestGuard({browser,context,page,policy:filePolicy,downloadsPath,signal:fileAbort.signal});
+    }
 
     for (const [index, rawStep] of steps.entries()) {
       let step = rawStep;
@@ -543,6 +610,9 @@ async function runTest(job: Job<TestJobData>) {
       let stepError: Error | null = null;
       let databaseSummary: SqlExecutionSummary | undefined;
       let httpSummary: HttpExecutionSummary | undefined;
+      let visualSummary:VisualRunSummary|undefined;
+      let accessibilitySummary:AccessibilityAuditReport|undefined;
+      let fileSummary:FileStepResult|undefined;
       let generatedSummary: RunStepResult['generated'];
       let capturedSummary: RunStepResult['captured'];
       let smartHealingBaseline:SmartHealingBaseline|undefined;
@@ -562,6 +632,7 @@ async function runTest(job: Job<TestJobData>) {
           if(shop.order>=2&&!shopOrderId(String(variableContext.resolve('ORDER_ID')?.value)))throw new Error('Missing or invalid synthetic order ID.');
         }
         step = variableContext.resolveStep(rawStep, index);
+        if(hasQualitySteps){const scope=await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId!}}});if(qualityBlocked||!isCurrentScope(scope)||scope?.revision!==qualityScopeRevision)throw new Error('QUALITY_SCOPE_DENIED');}
         if(generic){
           if(generic?.paceBrowser)await routeChain;
           if(blockedGenericTraffic)throw new Error('Unapproved Workspace browser traffic was blocked.');
@@ -734,6 +805,34 @@ async function runTest(job: Job<TestJobData>) {
           case 'selectOption':
             await runSingleTargetAction(page, index, 'selectOption', step);
             break;
+          case 'compareScreenshot': {
+            if(!runSnapshot.environmentId)throw new Error('QUALITY_SCOPE_REQUIRED');
+            const receipt=await executeVisualStep({page,step,scope:{projectId:test.projectId,environmentId:runSnapshot.environmentId,checkId:test.id,runId:testRunId,stepIndex:index},steps,eligible:(!omitArtifactsForSecrets||hasFileSteps&&steps.every(s=>s.action!=='uploadFile'&&(s.action==='downloadAssert'||!hasArtifactSensitiveStep(s)))&&!resultSecrets.hasSensitiveValues&&!variableContext.getMetadata().some(v=>v.secret))&&!usesSavedAuthentication&&!generic&&!executionOwnedRun&&!workspaceOwnedRun&&!isAuthRefresh,browserVersion:browser.version(),device:test.device??null});
+            visualSummary=receipt.result;if(receipt.pending)visualPending.push(receipt.pending);
+            if(receipt.result.status!=='PASS')throw new VisualStepError(receipt.result);
+            break;
+          }
+          case 'accessibilityAudit': {
+            const scope=await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId!}}});
+            if(!isCurrentScope(scope)||!scope?.origins.includes(exactOrigin(page.url())))throw new Error('A11Y_SCOPE_DENIED');
+            const timeout=Math.max(1,Math.min(step.options?.timeout??scope.requestTimeoutMs,scope.requestTimeoutMs,15000,generic?generic.deadlineAt.getTime()-Date.now():15000));
+            accessibilitySummary=await auditAccessibility(page,step.accessibility!,step.selector?resolveLocator(page,step.selector):undefined,timeout);
+            const latest=await prisma.securityConfiguration.findUnique({where:{projectId_environmentId:{projectId:test.projectId,environmentId:runSnapshot.environmentId!}}});
+            if(!isCurrentScope(latest)||latest?.revision!==scope.revision){accessibilitySummary=undefined;throw new Error('A11Y_SCOPE_DENIED');}
+            if(accessibilitySummary.verdict!=='PASS')throw Object.assign(new Error(accessibilitySummary.code??'A11Y_SCAN_ERROR'),{wrighttestAssertion:accessibilitySummary.verdict==='FAIL'});
+            break;
+          }
+          case 'uploadFile': {
+            if(!filePolicy||!fileGuard)throw new Error('FILE_SCOPE_REQUIRED');
+            writeMayHaveOccurred=true;
+            fileSummary=await runBrowserUpload(page,step,filePolicy,fileGuard);
+            break;
+          }
+          case 'downloadAssert': {
+            if(!filePolicy||!fileGuard)throw new Error('FILE_SCOPE_REQUIRED');
+            fileSummary=await runBrowserDownload(page,step,filePolicy,fileGuard);
+            break;
+          }
           case 'assertVisible': {
             const locator = resolveLocator(page, step.selector!);
             const target = step.options?.nth !== undefined ? locator.nth(step.options.nth) : locator;
@@ -814,8 +913,11 @@ async function runTest(job: Job<TestJobData>) {
           default:
             throw new Error(`Unsupported action: ${step.action}`);
         }
+        if(qualityBlocked)throw new Error('QUALITY_SCOPE_DENIED');
+        fileGuard?.assertHealthy();
       } catch (error) {
-        const typed=error as {matcherResult?:unknown;wrighttestAssertion?:boolean;databaseSummary?:SqlExecutionSummary}|null;
+        const typed=error as {matcherResult?:unknown;wrighttestAssertion?:boolean;databaseSummary?:SqlExecutionSummary;file?:FileStepResult}|null;
+        if(typed?.file)fileSummary=typed.file;
         if(typed&&(typed.matcherResult||typed.wrighttestAssertion||typed.databaseSummary?.assertion?.passed===false))failureKind='ASSERTION';
         const message = error instanceof Error ? error.message : String(error);
         stepError = error instanceof VariableEngineError
@@ -827,7 +929,7 @@ async function runTest(job: Job<TestJobData>) {
         let screenshot: string | null = null;
         if(shop&&blockedShopTraffic&&!stepError)stepError=new Error('Unapproved synthetic shop request was blocked.');
         if(generic&&blockedGenericTraffic){failureKind='INFRASTRUCTURE';if(!stepError)stepError=new Error('Unapproved Workspace browser traffic was blocked.');}
-        if (!omitArtifactsForSecrets && !['executeSql', 'assertDatabaseResult', 'httpRequest'].includes(step.action)) {
+        if (!omitArtifactsForSecrets && !['executeSql', 'assertDatabaseResult', 'httpRequest','compareScreenshot'].includes(step.action)) {
           const screenshotName = `${testRunId}_${artifactAttempt}_step${index + 1}${stepError ? '_failed' : ''}.png`;
           const screenshotPath = path.join(SCREENSHOTS_DIR, screenshotName);
           try {
@@ -842,7 +944,7 @@ async function runTest(job: Job<TestJobData>) {
         // A failed ordinary action may yield bounded, scope-approved diagnostics
         // from the already loaded page. No artifact or secret-bearing run is read.
         let locatorRepairObservation: LocatorRepairObservation|SmartHealingObservation|undefined;
-        if(stepError && runSnapshot.environmentId && !isAuthRefresh && !usesSavedAuthentication &&
+        if(stepError && !hasFileSteps && !['compareScreenshot','accessibilityAudit'].includes(step.action) && runSnapshot.environmentId && !isAuthRefresh && !usesSavedAuthentication &&
           !resultSecrets.hasSensitiveValues && !steps.some(hasArtifactSensitiveStep) && !variableContext.getMetadata().some(entry=>entry.secret) &&
           rawStep.selector===step.selector && rawStep.elementText===step.elementText){
           try{
@@ -882,6 +984,9 @@ async function runTest(job: Job<TestJobData>) {
           } : {}),
           ...(databaseSummary ? { database: databaseSummary } : {}),
           ...(httpSummary ? { http: httpSummary } : {}),
+          ...(visualSummary?{visual:visualSummary}:{}),
+          ...(accessibilitySummary?{accessibility:accessibilitySummary}:{}),
+          ...(fileSummary?{file:fileSummary}:{}),
           ...(generatedSummary ? { generated: generatedSummary } : {}),
           ...(capturedSummary ? { captured: capturedSummary } : {}),
           ...(stepError && 'databaseSummary' in stepError && typeof stepError.databaseSummary === 'object'
@@ -899,6 +1004,8 @@ async function runTest(job: Job<TestJobData>) {
       await routeChain;
       if(blockedGenericTraffic||generic.deadlineAt<=new Date())throw new Error('Workspace run ended with blocked traffic or expired authorization.');
     }
+    if(qualityBlocked)throw new Error('QUALITY_SCOPE_DENIED');
+    fileGuard?.assertHealthy(true);
     if (isAuthRefresh) {
       // SPA login handlers can finish after the click action itself resolves.
       await page.waitForTimeout(500);
@@ -922,7 +1029,7 @@ async function runTest(job: Job<TestJobData>) {
         : sanitizeRunDiagnostic(variableContext.redact(message)) as string
     );
   } finally {
-    isolationFinishing=true;if(isolationPoll)clearInterval(isolationPoll);
+    isolationFinishing=true;if(isolationPoll)clearInterval(isolationPoll);if(fileCancelPoll)clearInterval(fileCancelPoll);
     if(genericDeadline)clearTimeout(genericDeadline);
     try { if (context && passiveResponseListener) context.off('response', passiveResponseListener); } catch { /* passive listener cleanup */ }
     await passiveCollector?.finish().catch(() => undefined);
@@ -961,6 +1068,7 @@ async function runTest(job: Job<TestJobData>) {
       });
     }
 
+    if(fileGuard)await fileGuard.dispose().catch(()=>{runError??=new Error('File guard cleanup failed.');});
     let isolatedClosed=false;
     if(isolatedRuntime){
       try{await isolatedRuntime.close();isolatedClosed=true;}
@@ -968,6 +1076,7 @@ async function runTest(job: Job<TestJobData>) {
     }else if(browser){
       await browser.close().catch(()=>{console.error('[Worker] Failed to close browser.');});
     }
+    if(downloadsPath)await removeBrowserFileDirectory(downloadsPath).catch(()=>{runError??=new Error('File cleanup failed.');});
     // If launch threw, the runtime contract guarantees its own cleanup. An
     // uncertain close retains the lease until its bounded expiry instead of
     // admitting another worker immediately.
@@ -1005,10 +1114,11 @@ async function runTest(job: Job<TestJobData>) {
     if (proofWriteFailed) console.warn('[Worker] An artifact was archived because its provenance could not be recorded.');
   }
 
+  if(visualPending.length){try{await finalizeVisualEvidence(visualPending,!omitArtifactsForSecrets&&!resultSecrets.hasSensitiveValues&&!runtimeEntries.some(e=>e.secret)&&!usesSavedAuthentication&&!executionOwnedRun&&!workspaceOwnedRun&&!isAuthRefresh);}catch{runError??=new Error('Visual evidence finalization failed.');}}
   if(optionalTelemetryBlocked&&stepResults.length)stepResults[stepResults.length-1].optionalTelemetryBlocked=optionalTelemetryBlocked;
   const completionData = {
       status: runError ? 'FAILED' : 'PASSED',
-      failureKind: runError ? (executionOwnedRun&&writeMayHaveOccurred&&failureKind!=='ASSERTION'?'UNCERTAIN':failureKind) : null,
+      failureKind: runError ? ((executionOwnedRun||!!runSnapshot.fileUploadApproval)&&writeMayHaveOccurred&&failureKind!=='ASSERTION'?'UNCERTAIN':failureKind) : null,
       finishedAt: new Date(),
       durationMs: Date.now() - startedAt,
       currentStep: runError ? currentStep : steps.length,
@@ -1043,10 +1153,10 @@ export async function startTestWorker() {
 
   await ensureDirectories();
   await recoverSuiteRuns();
-  await expireBrowserObservations().catch(()=>undefined);
+  await cleanupExpiredVisualCaptures().catch(()=>undefined);await expireBrowserFileFixtures().catch(()=>undefined);await expireBrowserObservations().catch(()=>undefined);
   suiteRunCleanupTimer = setInterval(() => {
     void expireSuiteHandoffs().catch((error) => console.error('[Worker] Could not expire suite handoff values:', error));
-    void expireBrowserObservations().catch(()=>undefined);
+    void cleanupExpiredVisualCaptures().catch(()=>undefined);void expireBrowserFileFixtures().catch(()=>undefined);void expireBrowserObservations().catch(()=>undefined);
   }, 10 * 60 * 1000);
   suiteRunCleanupTimer.unref();
 
