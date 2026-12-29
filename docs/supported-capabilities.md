@@ -1,6 +1,6 @@
 # Supported features and runner boundaries (v1.0.1)
 
-The matrix documents implemented, intentionally limited paths from v0.5–v0.9 and the consolidated December runtime. The core v1.0.1 release is authorized conditional on exact-SHA CI/Release Validation; external integrations remain experimental, with local fixture verification only. The new coordinate preserves the historical `v1.0.0` tag. See [v1.0.1 release notes](release/v1.0.1/release-notes.md) and measured [baseline acceptance](release/v1.0.0/release-notes.md), not a general promise of safety or service availability.
+This matrix describes the available workflows and their limits in WrightTest v1.0.1. Use it to choose the appropriate runner, execution mode and integration.
 
 | Feature | Ordinary authenticated UI / manual | Isolated/private or scoped native execution | Automation / constraints |
 |---|---|---|---|
@@ -14,15 +14,15 @@ The matrix documents implemented, intentionally limited paths from v0.5–v0.9 a
 | File upload/download | Single registered synthetic asset; exact separate write approval; real event/filename/size/hash | Denied in protected/isolated and scoped CI/recurring paths; no ordinary fallback | No arbitrary local files, raw download persistence/export, recurring mutation, multipart-import expansion |
 | Failure intelligence | Compatible native group/last PASS, potentially-flaky sample, acknowledged/resolved workflow | Same scoped safe metadata | Does not change historical verdict or automatically retry/quarantine |
 | Synthetic monitoring | Existing read-only schedule/monitor, bounded observation coverage and incidents | Approved native target/rules, valid permission, no replay of stale outcomes | No SLA guarantee, no AI calls, no recurring write; scope revoke stops new target requests |
-| Alerts and issue tracking (experimental) | Owner-managed destinations, explicit issue preview/create/link | Separate egress consent, exact destination revision; safe structured payload | Local protocol adapters PASS; real Slack/Telegram/Webhook/SMTP/Jira/Linear NOT VERIFIED. Ambiguous result UNKNOWN; no blind retry or auto close |
+| Alerts and issue tracking (experimental) | Owner-managed destinations, explicit issue preview/create/link | Separate egress consent, exact destination revision; safe structured payload | Preview integrations; verify the destination before use. Ambiguous result UNKNOWN; no blind retry or auto close |
 | Passive Security | Owner-approved scoped observations, offline rules and finding review | Bounded safe metadata, no active scanner | No automatic vulnerability confirmation; read-only Security MCP separate credential/profile |
 | MCP | Local stdio adapter for ordinary permitted workflows | Distinct read-only Security credential has only two tools; no direct DB, artifact or provider-management access | Scoped CI token is not an MCP credential; no public remote MCP endpoint |
 | Reports and evidence | Actual step outcomes, eligible scoped UI pictures/trace | Only allowed structured data; protected raw evidence not available | Native CLI/JUnit/Allure, 0 success/1 assertion fail/2 infrastructure/policy/3 local usage. No fabricated report for pre-run deny. |
 
 ### Deployment and evidence limits
 
-- Docker Compose application images and optional isolated Browser/gateway are built and version-matched. Previously published application base images targeted amd64, isolated runtime images amd64/arm64. The v1.0 verified baseline was source-built and exercised on native Mac ARM64 and Linux AMD64; do not infer general native ARM support, image availability or safe production deployment from a tag.
+- Use matching Docker Compose application images and optional isolated Browser/gateway images. Check the registry manifests for architecture availability.
 - Role checks, credential encryption and artifact provenance reduce risk under trusted server/storage/operator assumptions. Artifact restore/relocation may deliberately quarantine formerly approved raw files if identity changes; preserve archive integrity without bypassing provenance. They are not exhaustive security certification. Never give raw sensitive data to AI, CI, issues, logs or unauthorized connectors.
-- Six actual hosted GitHub Actions/GitLab CI sandbox cases passed the expected PASS/FAIL/ERROR outcomes with JUnit/Allure evidence. This does not imply the main repository pipeline has run for every revision. Experimental real notification/issue destinations remain NOT VERIFIED; local protocol fixtures, report screenshots or native CLI success are not proof of real delivery.
+- Notification and issue integrations are in preview. Verify actual delivery or issue creation for your configured destination before relying on it.
 
 More: [Installation](installation.md), [AI Workspace](ai-workspace.md), [CI/CD](ci-execution.md), [Security](security.md), [Visual runner matrix](continuous-quality.md), [API migration limits](api-migration-limitations.md), [Monitoring](synthetic-monitoring.md), [Known limitations](release/known-limitations.md).

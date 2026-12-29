@@ -1,10 +1,10 @@
 # WrightTest Product Tour
 
-This gallery combines privacy-screened December candidate acceptance screenshots with earlier actual v0.5.0–v0.9.0 feature captures. It preserves the provenance of each image; earlier captures do not certify the current revision. No screenshots were generated to simulate evidence. See [v1.0.1 release notes](release/v1.0.1/release-notes.md) and [historical runtime acceptance](release/v1.0.0/release-notes.md). The December screenshots were not regenerated for the version-only release coordinate.
+Explore the product workflows through screenshots of AI Workspace, native Checks, mixed Suites, accessibility testing, visual quality, reporting, monitoring and issue management.
 
 [Start here](quick-start.md) · [Capability matrix](supported-capabilities.md)
 
-## December candidate: curated acceptance evidence
+## Workflow highlights
 
 | Real Smart Element Discovery | Native saved Check PASS |
 |---|---|
@@ -12,7 +12,7 @@ This gallery combines privacy-screened December candidate acceptance screenshots
 
 ![AI Workspace reviewed mixed Browser, API and SQL workflow plan](release/v1.0.0/screenshots/mixed-workflow-plan.png)
 
-*The plan is a reviewed typed proposal, not the execution result. The corresponding four-Check mixed native Suite passed separately on a synthetic fixture.*
+*Review a workflow plan before saving and running the Suite.*
 
 | Actual critical accessibility finding | Synthetic monitoring recovered |
 |---|---|
@@ -22,13 +22,13 @@ This gallery combines privacy-screened December candidate acceptance screenshots
 
 *No claim of accessibility certification, external notification delivery or long-term SLA.*
 
-| Genuine hosted CI Allure PASS | Genuine hosted CI Allure expected FAIL |
+| Allure report — PASS | Allure report — FAIL |
 |---|---|
-| ![Allure report retrieved from actual GitHub sandbox CI green case](release/v1.0.0/screenshots/ci-allure-pass.png) | ![Allure report retrieved from actual GitHub sandbox CI red assertion case](release/v1.0.0/screenshots/ci-allure-expected-fail.png) |
+| ![Allure report showing a passing Check](release/v1.0.0/screenshots/ci-allure-pass.png) | ![Allure report showing a failed assertion](release/v1.0.0/screenshots/ci-allure-expected-fail.png) |
 
-*These are actual Allure artifacts, not provider pipeline UI screenshots. Six GitHub/GitLab sandbox cases verified PASS, assertion FAIL and ERROR; temporary repositories were deleted. No real external Slack, Telegram, webhook, SMTP, Jira or Linear claims.*
+*Compare passing and failing Checks in Allure reports and review the underlying assertions.*
 
-The following sections preserve original feature captures from earlier versions.
+The following sections explore additional product workflows.
 
 ## AI Workspace: from request to reviewed native Check
 
@@ -54,7 +54,7 @@ The following sections preserve original feature captures from earlier versions.
 
 ![Real GPT-6 Luna-authored mixed saved Suite, four actual native Browser/API/POST/SQL Checks passed](release/v0.7.0/screenshots/ai-native-mixed-suite-run.png)
 
-*The model authored the Suite once, and the separately approved native execution created exactly one synthetic order. It did not call a model on repeat. [API import](api-import.md) · [Contract testing](contract-testing.md) · [Browser to API](browser-to-api.md).*
+*Create a Suite once, then rerun the saved workflow without calling a model. [API import](api-import.md) · [Contract testing](contract-testing.md) · [Browser to API](browser-to-api.md).*
 
 ## Visual quality and safe evidence
 
@@ -64,7 +64,7 @@ The following sections preserve original feature captures from earlier versions.
 
 ![Actual protected scoped native CLI visual assertion failed, showing numeric differences and restricted image evidence](release/v0.9.0/screenshots/protected-visual-ci.png)
 
-*The ordinary comparison captured a real baseline and highlighted change. The later eligible isolated CLI test reported 238,994 of 276,000 pixels different, without exporting a protected PNG or switching to the ordinary runner.*
+*Compare a current screenshot with an approved baseline, inspect the difference, and use eligible visual assertions as native quality gates.*
 
 | Accessibility | Browser upload and download |
 |---|---|
@@ -82,7 +82,7 @@ The following sections preserve original feature captures from earlier versions.
 |---|---|
 | ![Genuine generated Allure report showing passing native synthetic cases](release/v0.6.0/screenshots/allure-pass.png) | ![Genuine generated Allure report with an intentional failed assertion](release/v0.6.0/screenshots/allure-fail.png) |
 
-*These actual local native Allure results are not GitHub or GitLab pipeline evidence. [CI/CD](ci-execution.md) · [Private environments](private-environments.md).*
+*Review native Allure reports in your CI workflow. [CI/CD](ci-execution.md) · [Private environments](private-environments.md).*
 
 ## Continuous Quality: failure investigation and monitoring
 
@@ -104,7 +104,7 @@ The following sections preserve original feature captures from earlier versions.
 |---|---|
 | ![Real GPT-6 Luna prepared a local issue draft without sending externally](release/v0.9.0/screenshots/ai-issue-draft.png) | ![Real GPT-6 Luna exact read-only Suite monitor draft pending explicit confirmation](release/v0.9.0/screenshots/ai-monitor-plan.png) |
 
-*Human approval is separate for activating monitoring or creating an external issue. Jira/Linear adapter fixture verification is not a real provider issue creation. [Failure Intelligence](failure-intelligence.md) · [Monitoring](synthetic-monitoring.md) · [Integrations](quality-integrations.md).*
+*Review and approve monitoring or issue creation separately. Integrations are in preview. [Failure Intelligence](failure-intelligence.md) · [Monitoring](synthetic-monitoring.md) · [Integrations](quality-integrations.md).*
 
 ## Passive Security and visual editor
 
@@ -116,4 +116,4 @@ The following sections preserve original feature captures from earlier versions.
 
 ## Earlier release evidence
 
-All original capture files are preserved at their existing paths. For exact earlier release scope and measured run evidence see [v0.5.0](release/v0.5.0/release-notes.md), [v0.6.0](release/v0.6.0/acceptance.md), [v0.7.0](release/v0.7.0/acceptance.md), [v0.8.0](release/v0.8.0/acceptance.md), [v0.9.0](release/v0.9.0/acceptance.md).
+For earlier versions, see the [release history](https://github.com/AlexFilippov-it/wrighttest/releases) and [Changelog](../CHANGELOG.md).

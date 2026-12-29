@@ -1,6 +1,6 @@
 # WrightTest Docker Images
 
-WrightTest is a self-hosted Browser/API/SQL test automation platform powered by Playwright. This documents the v1.0.1 release line, not standalone proof of registry publication. Install the matching version only after the actual GitHub Release, successful Docker Publish workflow and all five matching official image tags/digests are confirmed. The older `v1.0.0` Git tag is not the December source revision.
+WrightTest is a self-hosted Browser, API and SQL test automation platform powered by Playwright. Deploy with Docker Compose using matching image and source versions.
 
 - Website: https://wrighttest.com
 - GitHub repository: https://github.com/AlexFilippov-it/wrighttest
@@ -15,16 +15,16 @@ WrightTest is published as a multi-container stack:
 - `postgres:16-alpine` - official PostgreSQL image.
 - `redis:7-alpine` - official Redis image.
 
-Check the actual published v1.0.1 image manifests for platform availability. The historical published v0.5.0 application images target `linux/amd64`; its isolated runtime images are amd64/arm64, so Apple Silicon hosts require emulation for its ordinary components. Until v1.0.1 publication is confirmed, source-build the matching verified revision or use the separately verified 0.5.0 installation with its matching checkout/configuration. See [installation](installation.md).
+Check the image manifests for platform availability. If your architecture is unavailable, you can build from source. See [installation](installation.md).
 
 ## Run From Docker Hub
 
-After verified v1.0.1 publication, use the matching Git source tag and pin that one image version across all five images. If image publication has not completed, use source builds or the matching historical `v0.5.0` checkout and `0.5.0` tags instead.
+Use a matching published source tag and pin that version across all five images. For example, to install v1.0.1:
 
 ```bash
 git clone https://github.com/AlexFilippov-it/wrighttest.git
 cd wrighttest
-git checkout v1.0.1  # only after the matching release and image tags are verified
+git checkout v1.0.1
 
 cp .env.example .env
 # Set unique JWT_SECRET, ADMIN_PASSWORD, POSTGRES_PASSWORD and DATABASE_CREDENTIALS_ENCRYPTION_KEY.
@@ -65,4 +65,4 @@ https://github.com/AlexFilippov-it/wrighttest
 
 WrightTest is source-available under the WrightTest Source-Available License v1.0. See the repository license before offering WrightTest as a hosted service or commercial product.
 
-For v1.0.1 source builds, select the exact verified source checkout with matching Compose configuration and review [Quick Start](quick-start.md), [installation and upgrade](installation.md), [supported capabilities](supported-capabilities.md) and [security](security.md). Native Mac ARM64 and Linux AMD64 source-build acceptance and six hosted CI sandbox cases passed for the measured December runtime; real external integrations remain experimental / NOT VERIFIED. Core publication requires exact-SHA CI/Release Validation and verification of actual matching image publication. See [release notes](release/v1.0.1/release-notes.md).
+For source builds and upgrades, follow [Quick Start](quick-start.md), [installation and upgrade](installation.md), [supported capabilities](supported-capabilities.md) and [security](security.md).

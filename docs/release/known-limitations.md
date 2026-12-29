@@ -1,17 +1,12 @@
 # Known Release Limitations
 
-## v1.0.1 — General Availability release line
+## v1.0.1 — General Availability
 
-- Core release is authorized conditional on exact final CI/Release Validation. Published GitHub Release asset and matching five Docker tags/digests must be verified independently. The historical `v1.0.0` Git tag is preserved; do not mix it with the December runtime.
-- Slack, Telegram, HTTPS webhook, SMTP, Jira and Linear remain **experimental / real-provider NOT VERIFIED**, despite passed local protocol fixtures. External acceptance itself has not passed.
-- No new functional capability is claimed for the version/CLI distribution changes; all measured baseline runner, artifact, privacy and security limitations below remain applicable. See [v1.0.1 release notes](v1.0.1/release-notes.md) and [supported capabilities](../supported-capabilities.md).
-
-## v1.0.0 — December General Availability candidate (historical acceptance baseline)
-
-- Current [supported capabilities](../supported-capabilities.md) distinguish ordinary, isolated/private, CI and read-only scheduling. Earlier version notes below are historical. LOCAL GO and PUBLICATION NO-GO are recorded for the verified baseline in [v1.0 release notes](v1.0.0/release-notes.md). The historical public `v1.0.0` Git tag is not the December candidate. Do not overwrite that tag. No registry/package publication is inferred from local results or Git source changes.
-- Narrow authorized automated visual comparison does not expose protected images or generalize an ordinary reference across incompatible profiles. Protected/CI/recurring file operations remain denied. Automated accessibility is not full certification.
-- Synthetic monitoring is measured observation coverage, not SLA; potential flaky and AI explanations do not change native verdicts. Actual hosted GitHub/GitLab sandbox CI acceptance passed six expected outcomes. Real Slack/Telegram/Webhook/SMTP/Jira/Linear integrations remain NOT VERIFIED, separately from passed local protocol fixtures.
-- Security is bounded and role/permission dependent; the final independent review and targeted regression do not establish exhaustive safety certification.
+- Slack, Telegram, HTTPS webhook, SMTP, Jira and Linear integrations are in preview. Verify delivery or issue creation on your configured destination before relying on them.
+- Automated visual comparison requires a compatible, approved reference and render profile. Protected and scheduled file operations remain unavailable; accessibility checks are not a certification.
+- Monitoring observes configured checks and does not guarantee service availability. Potentially flaky history and AI analysis do not alter native test verdicts.
+- Use matching Docker image versions and preserve database, encryption keys and artifact storage when upgrading. Restored historical artifacts with changed identity may be quarantined.
+- See [supported capabilities](../supported-capabilities.md) and [security guidance](../security.md) for supported modes and deployment constraints.
 
 ## v0.9.0 — Continuous Quality candidate
 

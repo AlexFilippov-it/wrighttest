@@ -1,10 +1,10 @@
 # Quick Start
 
-This walkthrough takes a new QA team from a clean installation to a saved Check, a native Run and an optional approved schedule/CI quality gate. For v1.0.1, use the verified matching source SHA (or the matching release tag once verified), not the historical `v1.0.0` Git tag. Use prebuilt images only after actual matching Docker publication is confirmed. The separately verified v0.5.0 registry release remains available with its matching files. See [Installation](installation.md).
+This walkthrough takes you from a clean installation to your first saved Check, native Run and optional schedule or CI quality gate. Choose a matching release from [Installation](installation.md).
 
 ## 1. Start WrightTest
 
-Install Docker Engine/Desktop with Compose V2. Make sure enough memory and disk are available (8 GB RAM recommended). In the verified candidate source directory:
+Install Docker Engine/Desktop with Compose V2. Make sure enough memory and disk are available (8 GB RAM recommended). In the WrightTest source directory:
 
 ```bash
 cp .env.example .env

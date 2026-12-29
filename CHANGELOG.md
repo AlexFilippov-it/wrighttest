@@ -1,22 +1,14 @@
 # Changelog
 
-## 1.0.1 — General Availability release line
+## 1.0.1 — General Availability
 
-- Assigns a fresh release coordinate to the measured December GA runtime, preserving the unrelated historical public `v1.0.0` tag.
-- Synchronizes version metadata, CI templates and documentation. Distributes the CLI through the GitHub Release tarball and SHA-256 checksum, not a claimed npm-registry release.
-- Core release authorized conditional on required exact-SHA CI/Release Validation. Docker installation requires the confirmed matching image publication. External Slack, Telegram, webhook, SMTP, Jira and Linear integrations remain experimental, fixture-verified only; their real-provider acceptance remains NOT VERIFIED.
-- The [v1.0.1 release notes](docs/release/v1.0.1/release-notes.md) retain measured acceptance from the functional baseline, not a claim that every final workflow has already run.
+- Unifies AI-assisted Browser, API and SQL testing in a single workspace, with reusable Checks and Suites.
+- Adds API import and contract assertions, visual regression testing, accessibility checks, file testing, native CI quality gates and JUnit/Allure reports.
+- Introduces failure analysis, scheduled monitoring, incident tracking and preview notification and issue integrations.
+- Improves runner reliability, scoped execution, credential handling and artifact access.
+- Provides a versioned CLI download with SHA-256 verification, updated Docker installation instructions and an expanded product tour.
 
-## 1.0.0 — December General Availability candidate (historical acceptance baseline)
-
-- Consolidates the native testing, AI-assisted authoring, API contracts, visual quality, scoped execution, CI/reporting, monitoring and failure intelligence workflows introduced in v0.5.0–v0.9.0.
-- Focuses on compatibility, confirmed defect fixes, independent security review, clean installation and recovery, not large new functionality.
-- Fixes isolated runner cleanup/recovery fencing, project/role filtering of historical run metadata, token-shaped credential redaction, bounded AI plan/edit approval, delivery uncertainty handling and target resolution checks.
-- Updates pinned dependencies and build/test harnesses; validates ordinary Browser/API/SQL, scoped CLI reports, visual/accessibility/files, failure groups, monitoring and Self-Healing without weakening native assertion results.
-- Verified native Mac ARM64 and Linux AMD64 source installs, a v0.5.0 database backup/restore and 44 → 56 migrations, and six hosted GitHub Actions/GitLab CI sandbox cases (PASS / assertion FAIL / ERROR).
-- Adds a unified English [Quick Start](docs/quick-start.md), [capability matrix](docs/supported-capabilities.md) and [Product Tour](docs/product-tour.md).
-
-Consolidated acceptance: LOCAL GO; PUBLICATION NO-GO pending real Slack/Telegram/Webhook/SMTP/Jira/Linear verification and resolution of the historical public `v1.0.0` tag collision. Local adapter fixtures are not real delivery. Read [v1.0.0 release notes](docs/release/v1.0.0/release-notes.md) for evidence and remaining gates. A source change or push is not publication of a GitHub Release, image tag or package.
+See the [release notes](docs/release/v1.0.1/release-notes.md) for installation details and limitations.
 
 ## 0.9.0 — Continuous Quality local candidate
 

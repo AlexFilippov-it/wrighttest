@@ -11,7 +11,7 @@ Build a saved Check in a visual editor or AI Workspace, review the exact expecte
 
 [Quick Start](docs/quick-start.md) · [Product Tour](docs/product-tour.md) · [AI Workspace](docs/ai-workspace.md) · [CI/CD](docs/ci-execution.md) · [Supported capabilities](docs/supported-capabilities.md) · [Website](https://wrighttest.com)
 
-**Release status:** v1.0.1 is the December General Availability release line; exact-SHA CI/Release Validation must pass before publication. Consolidated local acceptance and six hosted GitHub/GitLab sandbox cases passed on the measured runtime baseline. Slack, Telegram, webhook, SMTP, Jira and Linear remain experimental (local fixture verification only; real provider NOT VERIFIED). The historical `v1.0.0` tag is preserved. Confirm the actual [GitHub Release](https://github.com/AlexFilippov-it/wrighttest/releases/tag/v1.0.1) and matching Docker Publish result before using released assets. [Release notes and verification gates](docs/release/v1.0.1/release-notes.md).
+**Version 1.0.1** · [What’s new](docs/release/v1.0.1/release-notes.md) · [Downloads and releases](https://github.com/AlexFilippov-it/wrighttest/releases)
 
 ## Features
 
@@ -20,7 +20,7 @@ Build a saved Check in a visual editor or AI Workspace, review the exact expecte
 - **API import and contracts:** bounded static cURL, Postman v2.1, OpenAPI 3.0/3.1 and selected Browser network observations; native JSON Schema, status and business assertions. Import is preview/create, not execution.
 - **Visual Quality:** versioned human-approved screenshot baseline, masks, scoped visual comparison, local automated accessibility audit, synthetic file input and real completed-download assertions. Eligible isolated visual automation returns only permitted result metadata. File actions remain ordinary direct-human-only.
 - **CI/CD and native reports:** scoped revision-bound execution credentials, CLI quality gates, JUnit and Allure results, GitHub Actions/GitLab CI templates, authorized private environments. No model needed for native runs.
-- **Continuous Quality:** deterministic compatible failure groups, potentially-flaky history, read-only synthetic monitoring, incidents and approved alerts; Jira/Linear manual create/link workflows. External connectors are experimental and fixture-verified only, not real-provider acceptance.
+- **Continuous Quality:** Group related failures, identify potentially flaky Checks, schedule read-only monitoring, review incidents and manage notifications. External notification and issue integrations are available in preview.
 - **Passive Security:** exact project/environment Scope, passive endpoint inventory, findings and restricted AI/MCP assistance, not active scanning.
 - **Self-hosted operation:** Docker deployment, project roles, encrypted stored credentials, optional isolated Browser profile, local stdio MCP adapter and English/Russian UI.
 
@@ -30,21 +30,19 @@ Learn the boundaries in the [capability matrix](docs/supported-capabilities.md) 
 
 ![Actual synthetic monitor recovery with observed check results](docs/release/v1.0.0/screenshots/monitor-recovered.png)
 
-These are measured acceptance captures of the December candidate (not mockups). Monitoring observed local test coverage, not an external SLA. [See the curated presentation gallery and historical evidence](docs/product-tour.md).
+Explore more workflows in the [Product Tour](docs/product-tour.md).
 
 ## Quick Start
 
-Requires Docker Engine/Desktop and Compose V2. For v1.0.1, build the matching verified source checkout, or use its exact published image set only after the Docker Publish workflow and all five image tags/digests are confirmed. The older `v1.0.0` Git tag is not this release.
+Requires Docker Engine/Desktop with Compose V2. Build from source using the following steps, or follow the [installation guide](docs/installation.md) for prebuilt Docker images.
 
 ```bash
 git clone https://github.com/AlexFilippov-it/wrighttest.git
 cd wrighttest
-# Check out v1.0.1 once its release tag is verified, or select the verified source SHA.
-# Do not check out the historical v1.0.0 tag for this release.
 cp .env.example .env
 # Replace ADMIN_PASSWORD, JWT_SECRET, POSTGRES_PASSWORD with unique secrets.
 # Set DATABASE_CREDENTIALS_ENCRYPTION_KEY to openssl rand -hex 32 output.
-# Set WRIGHTTEST_IMAGE_TAG=local-1.0.1 for source builds; do not overwrite latest.
+# Set WRIGHTTEST_IMAGE_TAG=local-1.0.1 for source builds.
 docker compose up --build -d --wait
 docker compose ps
 ```

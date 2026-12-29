@@ -1,6 +1,6 @@
 # Installation Guide
 
-**v1.0.1 release line:** build the verified matching source checkout, or use the released image set only when actual Docker Publish success and all five matching image tags/digests are confirmed. Native Mac ARM64 and Linux AMD64 source installs passed consolidated acceptance on the December runtime baseline. The historical `v1.0.0` Git tag is not this release. Before v1.0.1 image verification, the separately verified public v0.5.0 installation remains available with its matching checkout/files. See [Quick Start](quick-start.md) and [Release Notes](release/v1.0.1/release-notes.md).
+WrightTest supports Docker Compose installations and local development. Use a matching release version for source and images. See [Quick Start](quick-start.md) and [Release Notes](release/v1.0.1/release-notes.md).
 
 ## Requirements
 
@@ -22,14 +22,14 @@ The source Compose file builds the backend, frontend and noVNC images from the c
 
 ### Docker Hub images
 
-`docker-compose.hub.yml` pulls the three ordinary WrightTest application images instead of building them (the optional isolated Browser profile adds two images). For v1.0.1, first confirm the [GitHub Release](https://github.com/AlexFilippov-it/wrighttest/releases/tag/v1.0.1), its successful Docker Publish workflow and all five matching version tags/digests. Check out the matching `v1.0.1` source tag, configure `.env` as above, and pin `WRIGHTTEST_IMAGE_TAG=1.0.1`. Then run:
+`docker-compose.hub.yml` pulls the three ordinary WrightTest application images instead of building them; the optional isolated Browser profile adds two images. Check out the matching published source release, configure `.env` as above, and pin the same `WRIGHTTEST_IMAGE_TAG` (for example `1.0.1`). Then run:
 
 ```bash
 docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d --wait
 ```
 
-Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. Until v1.0.1 publication is confirmed, use the matching verified source-build path or the separate v0.5.0 public image set: check out `v0.5.0` and pin `0.5.0` for all five images, with its matching Compose/seccomp files. Historical releases require their own migration and rollback planning. Never mix image versions or select the historical v1.0.0 Git tag for the December runtime. Back up PostgreSQL and preserve encryption keys before upgrading; do not start a new release on the only copy of production data. See the [0.6.0 acceptance and restore evidence](release/v0.6.0/acceptance.md).
+Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. Use only a version available in the registry, and keep the matching Compose and seccomp files. Never mix image versions. Back up PostgreSQL and preserve encryption keys before upgrading.
 
 ### Windows checkout and shell scripts
 
@@ -42,7 +42,7 @@ The backend runs Prisma migrations and seed initialization as part of startup. D
 <a id="optional-isolated-browser-profile-v050-candidate"></a>
 ## Optional isolated Browser profile
 
-**Compatibility evidence:** the five matching images were source-built and the isolated runtime was exercised on native Mac ARM64 and Linux AMD64 test hosts in the consolidated v1.0.0 acceptance. Earlier mixed-platform acceptance is historical. These results cover the tested revisions and hosts, not all host configurations. Never disable Chromium sandboxing, use privileged containers or add an unrestricted ordinary fallback to get a green result. Check the [final release gates](release/v1.0.1/release-notes.md).
+Use a supported Docker host and keep the Chromium sandbox and isolated networking enabled. The optional profile must not use privileged containers or fall back to unrestricted execution.
 
 1. Install the ordinary stack using the matching candidate checkout. Preserve existing `.env` values and backup state. Use the supplied `backend/isolated-browser/compose-seccomp.json`; the Compose file references that exact relative path. Docker must support the supplied Linux seccomp/namespace sandbox requirements. No host-side browser build script, Node installation, Docker socket mount, privileged container or additional Linux capabilities is required by this profile.
 2. Generate a separate secret with `openssl rand -hex 32`, then set the following values in `.env` (replace the placeholder with the generated 64 hexadecimal characters):
@@ -61,7 +61,7 @@ docker compose --profile isolated-browser ps
 
 4. Verify backend health and confirm the isolated runtime is ready without disabling security. Sign in, configure an AI provider and approve an explicit Browser Isolation scope in the target project's Security settings as Owner. Use only a permitted primary origin plus necessary read-only dependencies, policy lifetime, request budget and explicit operation approval. See [AI Workspace](ai-workspace.md#3-browser-exploration-and-execution). A running service by itself is not proof of effective Chromium sandboxing; unavailable runtime or invalid approval must fail closed.
 
-Docker Hub installs must use **the matching Compose file and seccomp file**, one exact verified `WRIGHTTEST_IMAGE_TAG`, and all five matching tags. For v1.0.1 use `WRIGHTTEST_IMAGE_TAG=1.0.1` only after successful image publication and digest confirmation. Check actual manifests for platform availability. The historical published v0.5.0 isolated runtime images were built for amd64/arm64; its three base application images were amd64. Do not select unverified or mixed tags. Use the same `.env` settings, then:
+Docker Hub installs must use the matching Compose and seccomp files and one exact published `WRIGHTTEST_IMAGE_TAG` for all five images. Check image manifests for platform availability. Use the same `.env` settings, then:
 
 ```bash
 docker compose -f docker-compose.hub.yml --profile isolated-browser pull
@@ -87,7 +87,7 @@ Back up PostgreSQL and the Compose volumes for screenshots/visual baselines/side
 
 For source-based upgrades, update the Git checkout and run `docker compose up --build -d --wait`. For Docker Hub upgrades, set the intended already-published `WRIGHTTEST_IMAGE_TAG`, then run `docker compose -f docker-compose.hub.yml pull` and `docker compose -f docker-compose.hub.yml up -d --wait`. A merged Git version does not imply that its Docker images have been published.
 
-For the combined GA candidate, the release test rehearsed an upgrade from genuine v0.5.0 to v1.0.0 using a restored separate PostgreSQL database: 44 → 56 migrations and preservation of old-table fingerprints. A subsequent v1.0.0 candidate rehearsal restored a separate database dump and artifact archive into fresh volumes: all 57 table fingerprints and all six artifact/sidecar hashes matched. The historical PASS remained visible, copied files were quarantined by design, and a fresh run produced verified downloadable files. This is not a substitute for your own restore rehearsal or proof that restored historical artifacts are reauthorized by the application. Never regenerate sidecars to bypass that policy. See [API migration limitations](api-migration-limitations.md), [supported features](supported-capabilities.md) and [release notes](release/v1.0.1/release-notes.md).
+Files restored from a backup may have different filesystem identities, even when their bytes are unchanged. Historical artifacts can be quarantined by design; create new evidence by running the saved Check. Never regenerate sidecars to bypass provenance. See [API migration limitations](api-migration-limitations.md), [supported features](supported-capabilities.md) and [release notes](release/v1.0.1/release-notes.md).
 
 ## MCP
 

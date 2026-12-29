@@ -1,6 +1,6 @@
 # Release Checklist
 
-Current release line: **v1.0.1 — GA, exact-SHA validation required before publication**. See [v1.0.1 Release Notes](v1.0.1/release-notes.md), the measured [v1.0.0 runtime baseline](v1.0.0/release-notes.md), the user-facing [Quick Start](../quick-start.md), and [capability matrix](../supported-capabilities.md). Preserve the historical public v1.0.0 tag. Core publication is authorized with experimental real-provider NOT VERIFIED limitations. Exact final CI/Release Validation must pass; verify the new tag, CLI tarball/checksum, Docker workflow and all five matching image tags/digests after publication. Prior release checklists below are historical, not evidence for the current release.
+For published versions and installation instructions, see the [release notes](v1.0.1/release-notes.md), [Quick Start](../quick-start.md) and [capability matrix](../supported-capabilities.md). The historical maintainer checklist below is retained for contributors.
 
 ## Historical v0.4.0 checklist
 
