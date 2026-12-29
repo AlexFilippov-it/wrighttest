@@ -1,6 +1,6 @@
 # Docker Hub Description Draft
 
-Historical v0.4.0 publication evidence below is retained. The [current registry description draft](../docker-hub-description.md) describes the previously published v0.5.0 image set and unpublished v0.6.0 candidate. Do not publish this draft without separate release approval.
+Historical v0.4.0 publication evidence below is retained. The [current registry description draft](../docker-hub-description.md) describes the previously published v0.5.0 image set and unpublished v1.0.0 candidate. Do not publish this draft without separate release approval.
 
 This repository documents the WrightTest Docker Hub image set. The current Hub tags were checked on 2026-11-09.
 

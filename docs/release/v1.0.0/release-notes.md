@@ -1,6 +1,6 @@
 # WrightTest v1.0.0 — General Availability candidate
 
-**Release status: consolidated local and publication acceptance in progress.** This candidate builds on the verified v0.5.0–v0.9.0 local product work; no public tag, image, package, GitHub Release, website deployment or production change is authorized by this document.
+**Release status: LOCAL GO / PUBLICATION NO-GO.** Consolidated acceptance of the runtime baseline `596a97eb79df4cd34080eeb51041ccfeccd13bfb` completed on December 29, 2026. All local product scenarios were exercised, with external integrations tested only against local protocol fixtures. Remote Git refs confirm that the historical public `v1.0.0` tag points to `7e89cf6811d8bb01cec61e0fcff8ae43de913e91`, not this December candidate. The verified historical `v0.5.0` tag points to `3d5363aaceefde7be3bfb30ddac8292c4622da38`. No corresponding registry image, npm package, GitHub Release, website deployment or production change is implied by candidate source or documentation updates.
 
 ## What's included
 
@@ -14,18 +14,37 @@ This is consolidation and stabilization, not a new suite of large features. See 
 
 ## Consolidated acceptance
 
-Twelve integrated acceptance scenarios cover new-user/project onboarding, authorized real-site Discovery, chat edits, Browser → API → SQL, import/contract, Visual Quality, Failure Intelligence/Self-Healing, Synthetic Monitoring, native and hosted CI, real external integrations, Security/MCP, and clean installation/upgrade/restore on Mac and native Linux. Final exact revision, model calls, targeted regression, independent security review, observed defects/repairs, migration fingerprints, runner recovery and environment cleanup are recorded in the final acceptance report.
+The consolidated acceptance report recorded these observed outcomes. They describe the measured runtime baseline, not a guarantee of behavior on every later revision or deployment.
+
+| Acceptance area | Result and measured evidence |
+|---|---|
+| Clean onboarding and authorized Discovery | PASS: isolated native browser discovery on three authorized public sites; saved Checks retained and rerun without AI. |
+| Chat editing and mixed workflows | PASS: reviewed typed edits and a synthetic Browser → HTTP GET → separately approved POST → read-only SQL Suite (4/4 Checks; exactly one synthetic write). |
+| Import and contracts | PASS: OpenAPI/Postman preview and native business/schema assertions; expected assertion failure distinguished from policy denial. |
+| Visual, accessibility and file quality | PASS: native visual PASS/FAIL/ERROR, accessibility positive/negative, and ordinary synthetic upload/download including failure cases. Protected file actions remain denied. |
+| Failure Intelligence and Self-Healing | PASS: comparable PASS/FAIL history grouped; live evidence for a changed locator, explicit human approval and successful rerun with assertions unchanged. |
+| Synthetic monitoring | PASS: one real wall-clock tick followed by controlled failure/recovery observations, signed local open/recovery alerts; monitor disabled afterward. Accelerated test slots are not a long-term SLA measurement. |
+| Native hosted CI | PASS: six real temporary GitHub Actions/GitLab CI sandbox cases (PASS / assertion FAIL / ERROR on both providers), actual CLI exit 0/1/2, expected green/red jobs and genuine JUnit/Allure artifacts. GitLab archive binary download timed out; file listings and upload receipt were verified. Both temporary repositories and runners were removed and their scoped tokens revoked. |
+| External notifications and issues | LOCAL PASS / EXTERNAL NOT VERIFIED: Slack, Telegram, webhook, SMTP, Jira and Linear protocol fixtures passed locally; no real authorized destination delivery or issue creation was verified. |
+| Security and MCP | Targeted PASS: project/role access, credentials, artifact provenance, AI and native execution permissions; 27 MCP tests passed. No exhaustive penetration-test or safety certification. |
+| Installation and recovery | PASS: matching five source-built images on Mac ARM64 and native Linux AMD64, v0.5.0 PostgreSQL backup/restore and 44 → 56 migrations with old-table fingerprints preserved. Native runner/backend/Redis interruptions and recovery also exercised. |
+
+The 12 acceptance gates passed locally, including the fixture-only integration gate; the external part of that gate remains open. Backend regression recorded **369 PASS, 0 FAIL, 4 optional skips** in the standard run, with all four opt-in test purposes exercised separately. This covers 373 unique test purposes in combined evidence, not a single 373/373 run without skips. The dated dependency audit reported 0 critical, 0 high and 2 moderate advisories; this is not a permanent guarantee. TypeScript, Prisma, locale and version checks also passed. A supplemental Mac ARM64 recovery rehearsal at the measured runtime revision used an ordinary synthetic native Check, two separate backups (PostgreSQL custom dump and filesystem tar), and freshly restored database and artifact volumes in a second isolated Compose project. All 57 database table fingerprints and all six file SHA-256 values (two PNGs, a trace ZIP and their three provenance sidecars) matched before and after the restored app started. The original PASS and step history were retained; copied artifacts were correctly quarantined, with zero download links, because filesystem identity changed. The same saved Check then ran successfully and produced two new downloadable screenshots and a new trace. File recovery and new-artifact smoke: PASS; restored historical bytes are retained but are not automatically reauthorized for download.
 
 The two release decisions are independent:
 
-- **LOCAL GO / NO-GO** is based on actual local product acceptance and exact revision validation.
-- **PUBLICATION GO / NO-GO** additionally requires mandatory authorized hosted GitHub/GitLab CI and external integration evidence, plus security/release gates. An unavailable real sandbox is NOT VERIFIED, not a locally simulated provider PASS. Separate publication permission is still required.
+- **LOCAL GO** for the measured baseline and consolidated local workflows.
+- **PUBLICATION NO-GO** while the real authorized Slack, Telegram, HTTPS webhook, SMTP, Jira and Linear integration acceptance remains outstanding and the historical `v1.0.0` publication tag collision is unresolved. Preserve that existing tag; choose a fresh release coordinate through a separate release decision, never overwrite the existing release. Local fixture success is not a substitute. Source push does not authorize or certify registry/package/release publication.
 
 Earlier measured reports remain as history: [v0.5.0](../v0.5.0/release-notes.md), [v0.6.0](../v0.6.0/acceptance.md), [v0.7.0](../v0.7.0/acceptance.md), [v0.8.0](../v0.8.0/acceptance.md), [v0.9.0](../v0.9.0/acceptance.md). They do not prove the exact v1.0.0 candidate.
 
 ## Installation and compatibility
 
-Use version-matched Docker Compose, seccomp and runtime files. Build a verified local source checkout before publishing; do not pull unpublished 1.0.0 registry tags/packages. The prior public v0.5.0 release remains a separate available tag. Before updating, preserve existing PostgreSQL data, encrypted secrets, artifact storage and configuration. Rehearse upgrade from the latest public v0.5.0 on a restored separate database before changing the only working copy. Review the [installation/upgrade guide](../../installation.md).
+Use version-matched Docker Compose, seccomp and runtime files. Build a verified matching source checkout; do not pull an unverified 1.0.0 registry tag/package or check out the historical v1.0.0 Git tag for this candidate. The prior public v0.5.0 release remains a separate available tag. Before updating, preserve existing PostgreSQL data, encrypted secrets, artifact storage and configuration. The tested v0.5.0 database restore and upgrade retained old-table fingerprints; rehearse recovery on your own separate database and artifact volumes before changing the only working copy. A restored artifact with changed filesystem identity may correctly fail provenance checks, so preserving backup bytes is not permission to bypass quarantine. Review the [installation/upgrade guide](../../installation.md).
+
+## Presentation assets
+
+See the [curated product tour](../../product-tour.md#december-candidate-curated-acceptance-evidence). Eight original candidate screenshots passed local privacy screening and visual review; previous release captures remain distinctly labeled. No personal account screenshots, raw protected captures or complete tokens are included in the curated gallery.
 
 ## Known boundaries
 

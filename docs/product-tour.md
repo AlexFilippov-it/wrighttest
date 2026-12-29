@@ -1,8 +1,34 @@
 # WrightTest Product Tour
 
-One presentation gallery assembled from actual synthetic local acceptance captures of the workflows built in v0.5.0–v0.9.0. These are not mockups, hosted CI screenshots or proof of final v1.0.0 acceptance. Earlier files and release reports are retained. The final candidate's evidence and decisions are recorded in the [v1.0 release notes](release/v1.0.0/release-notes.md).
+This gallery combines privacy-screened December candidate acceptance screenshots with earlier actual v0.5.0–v0.9.0 feature captures. It preserves the provenance of each image; earlier captures do not certify the current revision. No screenshots were generated to simulate evidence. See [v1.0 release notes](release/v1.0.0/release-notes.md).
 
 [Start here](quick-start.md) · [Capability matrix](supported-capabilities.md)
+
+## December candidate: curated acceptance evidence
+
+| Real Smart Element Discovery | Native saved Check PASS |
+|---|---|
+| ![AI Workspace confirmed a search field on an authorized public site](release/v1.0.0/screenshots/ai-discovery.png) | ![Actual native functional Check passed; repeat execution does not need AI](release/v1.0.0/screenshots/ai-run-passed.png) |
+
+![AI Workspace reviewed mixed Browser, API and SQL workflow plan](release/v1.0.0/screenshots/mixed-workflow-plan.png)
+
+*The plan is a reviewed typed proposal, not the execution result. The corresponding four-Check mixed native Suite passed separately on a synthetic fixture.*
+
+| Actual critical accessibility finding | Synthetic monitoring recovered |
+|---|---|
+| ![Native missing-label accessibility violation](release/v1.0.0/screenshots/accessibility-finding.png) | ![Monitor recovered after controlled failure and recovery observations](release/v1.0.0/screenshots/monitor-recovered.png) |
+
+![Local synthetic OPEN and RECOVERY webhook delivery receipts](release/v1.0.0/screenshots/alert-deliveries.png)
+
+*No claim of accessibility certification, external notification delivery or long-term SLA.*
+
+| Genuine hosted CI Allure PASS | Genuine hosted CI Allure expected FAIL |
+|---|---|
+| ![Allure report retrieved from actual GitHub sandbox CI green case](release/v1.0.0/screenshots/ci-allure-pass.png) | ![Allure report retrieved from actual GitHub sandbox CI red assertion case](release/v1.0.0/screenshots/ci-allure-expected-fail.png) |
+
+*These are actual Allure artifacts, not provider pipeline UI screenshots. Six GitHub/GitLab sandbox cases verified PASS, assertion FAIL and ERROR; temporary repositories were deleted. No real external Slack, Telegram, webhook, SMTP, Jira or Linear claims.*
+
+The following sections preserve original feature captures from earlier versions.
 
 ## AI Workspace: from request to reviewed native Check
 

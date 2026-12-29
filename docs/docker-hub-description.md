@@ -1,6 +1,6 @@
 # WrightTest Docker Images
 
-WrightTest is a self-hosted Browser/API/SQL test automation platform powered by Playwright. This repository is the v1.0.0 GA-candidate documentation draft, not a registry update. The pinned earlier public 0.5.0 release remains available; later local candidates and v1.0.0 are not yet published.
+WrightTest is a self-hosted Browser/API/SQL test automation platform powered by Playwright. This documents the v1.0.0 GA candidate, not a registry update. The pinned earlier public 0.5.0 release remains available; later candidates and the December v1.0.0 candidate do not have a verified corresponding registry image set. The historical `v1.0.0` Git tag is not the December source revision.
 
 - Website: https://wrighttest.com
 - GitHub repository: https://github.com/AlexFilippov-it/wrighttest
@@ -63,4 +63,4 @@ https://github.com/AlexFilippov-it/wrighttest
 
 WrightTest is source-available under the WrightTest Source-Available License v1.0. See the repository license before offering WrightTest as a hosted service or commercial product.
 
-For a local v1.0.0 candidate, build the exact available source checkout with the matched Compose configuration and review [Quick Start](quick-start.md), [installation and upgrade](installation.md), [supported capabilities](supported-capabilities.md) and [security](security.md). Actual native Linux/ARM acceptance, hosted CI and external provider outcomes are separate gates, and no new registry tag is claimed.
+For the v1.0.0 candidate, build the exact verified source checkout with the matched Compose configuration and review [Quick Start](quick-start.md), [installation and upgrade](installation.md), [supported capabilities](supported-capabilities.md) and [security](security.md). Native Mac ARM64 and Linux AMD64 source-build acceptance and six hosted CI sandbox cases passed. Real external provider verification remains pending; no new registry tag is claimed. See [release notes](release/v1.0.0/release-notes.md).

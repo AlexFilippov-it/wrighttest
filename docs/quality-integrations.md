@@ -1,4 +1,4 @@
-# Notifications and issue integrations (v0.9.0 local candidate)
+# Notifications and issue integrations (v1.0.0 GA candidate)
 
 The candidate extends existing project alerts and issue workflow with explicit scoped destinations, preview/approval, durable delivery history and separate external credentials. The local protocol fixture and real provider account are distinct acceptance gates: no real Slack, Telegram, webhook receiver, SMTP, Jira Cloud or Linear delivery is inferred from fixture tests.
 
@@ -16,6 +16,6 @@ Choose a Failure group or Incident, select an explicitly configured issue destin
 
 Verified human Owner/Editor uses **Issue workflow → Review exact issue payload → Confirm and create issue**. One issue per group/incident episode and connector, exact preview digest bound to connector revision and subject. Jira Cloud REST v3 uses ADF and create metadata allowlist with 201 success; Linear uses typed GraphQL issueCreate. GraphQL HTTP 200 with errors is not necessarily success. Never run arbitrary API operations supplied by a model. An ambiguous create result becomes UNKNOWN and can be manually linked after destination validation; GraphQL errors even with HTTP 200 become UNKNOWN, explicit 429 becomes RATE_LIMITED and requires a newly approved preview after notBefore. No blind resend. Recovery never closes an external issue automatically.
 
-The expected connector workflow is deliberately one-way and manual create/link: no marketplace, external reverse webhooks, two-way synchronization, automatic closing or broad admin API scope. The local HTTP/DB contract tests and real implicit-TLS SMTP synthetic sink passed; real third-party workspaces/channels remain NOT VERIFIED. Combined outcomes are in [release notes](release/v0.9.0/release-notes.md).
+The expected connector workflow is deliberately one-way and manual create/link: no marketplace, external reverse webhooks, two-way synchronization, automatic closing or broad admin API scope. The local HTTP/DB contract tests and real implicit-TLS SMTP synthetic sink passed; real third-party workspaces/channels remain NOT VERIFIED. Consolidated outcomes and the publication blocker are in [v1.0.0 release notes](release/v1.0.0/release-notes.md). Historical v0.9.0 results are preserved separately.
 
 Official references: [Jira REST v3 issues](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/), [Linear GraphQL](https://linear.app/developers/graphql), [Slack incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/), [Telegram Bot API](https://core.telegram.org/bots/api).

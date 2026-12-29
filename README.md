@@ -11,7 +11,7 @@ Build a saved Check in a visual editor or AI Workspace, review the exact expecte
 
 [Quick Start](docs/quick-start.md) · [Product Tour](docs/product-tour.md) · [AI Workspace](docs/ai-workspace.md) · [CI/CD](docs/ci-execution.md) · [Supported capabilities](docs/supported-capabilities.md) · [Website](https://wrighttest.com)
 
-**Release status:** v1.0.0 GA candidate under acceptance. These local sources do not imply a published v1.0.0 tag, registry image, npm package or successful hosted CI. [Release notes and verification gates](docs/release/v1.0.0/release-notes.md).
+**Release status:** v1.0.0 GA candidate — LOCAL GO; PUBLICATION NO-GO. Consolidated local acceptance and six hosted GitHub/GitLab sandbox cases passed. Real external integrations remain unverified; this December candidate is not the historical public `v1.0.0` tag and no corresponding registry image or npm package is claimed. [Release notes and verification gates](docs/release/v1.0.0/release-notes.md).
 
 ## Features
 
@@ -26,20 +26,20 @@ Build a saved Check in a visual editor or AI Workspace, review the exact expecte
 
 Learn the boundaries in the [capability matrix](docs/supported-capabilities.md) before choosing a runner or enabling an integration.
 
-![Actual historical synthetic Browser → API → POST → SQL AI Workspace run, four native Checks passed](docs/release/v0.7.0/screenshots/ai-native-mixed-suite-run.png)
+![Actual AI Workspace native functional Check PASS after real public-page Discovery](docs/release/v1.0.0/screenshots/ai-run-passed.png)
 
-![Actual historical synthetic failure intelligence detail, last comparable PASS and potentially-flaky sequence](docs/release/v0.9.0/screenshots/potentially-flaky.png)
+![Actual synthetic monitor recovery with observed check results](docs/release/v1.0.0/screenshots/monitor-recovered.png)
 
-Both captures are genuine earlier local acceptance artifacts, not proof of final v1.0.0 or hosted provider verification. [See the complete presentation gallery](docs/product-tour.md).
+These are measured acceptance captures of the December candidate (not mockups). Monitoring observed local test coverage, not an external SLA. [See the curated presentation gallery and historical evidence](docs/product-tour.md).
 
 ## Quick Start
 
-Requires Docker Engine/Desktop and Compose V2. On the local v1.0.0 candidate, build the matching source checkout; do not pull an unverified registry tag.
+Requires Docker Engine/Desktop and Compose V2. For the v1.0.0 candidate, build the matching verified source checkout; do not pull an unverified registry tag.
 
 ```bash
 git clone https://github.com/AlexFilippov-it/wrighttest.git
 cd wrighttest
-# Use a verified available revision; the v1.0.0 candidate is local, not published.
+# Select the verified December candidate source SHA; do not check out the historical v1.0.0 tag.
 cp .env.example .env
 # Replace ADMIN_PASSWORD, JWT_SECRET, POSTGRES_PASSWORD with unique secrets.
 # Set DATABASE_CREDENTIALS_ENCRYPTION_KEY to openssl rand -hex 32 output.

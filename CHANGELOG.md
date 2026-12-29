@@ -3,10 +3,13 @@
 ## 1.0.0 — General Availability candidate
 
 - Consolidates the native testing, AI-assisted authoring, API contracts, visual quality, scoped execution, CI/reporting, monitoring and failure intelligence workflows introduced in v0.5.0–v0.9.0.
-- Focuses on compatibility, confirmed defect fixes, independent security review, clean installation and upgrade/restore, not large new functionality.
+- Focuses on compatibility, confirmed defect fixes, independent security review, clean installation and recovery, not large new functionality.
+- Fixes isolated runner cleanup/recovery fencing, project/role filtering of historical run metadata, token-shaped credential redaction, bounded AI plan/edit approval, delivery uncertainty handling and target resolution checks.
+- Updates pinned dependencies and build/test harnesses; validates ordinary Browser/API/SQL, scoped CLI reports, visual/accessibility/files, failure groups, monitoring and Self-Healing without weakening native assertion results.
+- Verified native Mac ARM64 and Linux AMD64 source installs, a v0.5.0 database backup/restore and 44 → 56 migrations, and six hosted GitHub Actions/GitLab CI sandbox cases (PASS / assertion FAIL / ERROR).
 - Adds a unified English [Quick Start](docs/quick-start.md), [capability matrix](docs/supported-capabilities.md) and [Product Tour](docs/product-tour.md).
 
-Read [v1.0.0 release notes](docs/release/v1.0.0/release-notes.md) for final evidence, local/publication acceptance decisions and remaining gates. No publication is implied.
+Consolidated acceptance: LOCAL GO; PUBLICATION NO-GO pending real Slack/Telegram/Webhook/SMTP/Jira/Linear verification and resolution of the historical public `v1.0.0` tag collision. Local adapter fixtures are not real delivery. Read [v1.0.0 release notes](docs/release/v1.0.0/release-notes.md) for evidence and remaining gates. A source change or push is not publication of a GitHub Release, image tag or package.
 
 ## 0.9.0 — Continuous Quality local candidate
 

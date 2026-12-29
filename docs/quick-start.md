@@ -1,6 +1,6 @@
 # Quick Start
 
-This walkthrough takes a new QA team from a clean installation to a saved Check, a native Run and an optional approved schedule/CI quality gate. The v1.0.0 GA candidate is not yet a published registry release. Use the exact source checkout provided for acceptance; the latest previously verified public release is v0.5.0 and requires its matching files. See [Installation](installation.md).
+This walkthrough takes a new QA team from a clean installation to a saved Check, a native Run and an optional approved schedule/CI quality gate. The December v1.0.0 GA candidate is not a verified published registry release. Use the verified matching source SHA, not the historical `v1.0.0` Git tag; the latest previously verified registry release is v0.5.0 and requires its matching files. See [Installation](installation.md).
 
 ## 1. Start WrightTest
 
