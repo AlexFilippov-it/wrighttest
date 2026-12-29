@@ -1,8 +1,8 @@
 'use strict';
 const fs=require('node:fs');const net=require('node:net');const {chromium}=require('playwright');const p=require('./compose-protocol.cjs');
-let server,bridge;let stopping=false;const sockets=new Set();
+let server,bridge,closeVisual;let stopping=false;const sockets=new Set();
 function track(s){sockets.add(s);s.on('error',()=>s.destroy());s.once('close',()=>sockets.delete(s));}
-async function stop(){if(stopping)return;stopping=true;for(const s of sockets)s.destroy();bridge?.close();try{await server?.close();}finally{process.exit(0);}}
+async function stop(){if(stopping)return;stopping=true;for(const s of sockets)s.destroy();bridge?.close();closeVisual?.();try{await server?.close();}finally{process.exit(0);}}
 process.once('SIGTERM',()=>void stop());process.once('disconnect',()=>void stop());
 const {verifySandbox}=require('./sandbox-check.cjs');
 async function start(x){if(!p.validJob(x)||!p.strictPath(p.proxyPath(x.job),'socket'))throw Error('job');
@@ -16,6 +16,7 @@ async function start(x){if(!p.validJob(x)||!p.strictPath(p.proxyPath(x.job),'soc
   proxy:{server:`http://127.0.0.1:${port}`,bypass:'<-loopback>'},args:['--disable-background-networking','--disable-quic','--disable-features=EncryptedClientHello','--disable-sync','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1','--proxy-bypass-list=<-loopback>'],timeout:Math.min(20000,Math.max(1,x.deadline-Date.now()))});
  if(server.wsEndpoint()!==path+'/'+x.wsPath||!p.strictPath(path,'socket'))throw Error('control-endpoint');
  await verifySandbox(chromium,`ws+unix://${path}:/${x.wsPath}`);
+ closeVisual=await require('./visual-capture.cjs').setupVisualCapture(x.job,x.deadline,x.wsPath,p.visualPath(x.job));
  server.on('close',()=>process.exit(0));setTimeout(()=>void stop(),Math.max(1,x.deadline-Date.now())).unref();process.send({ready:true});
 }
 process.once('message',x=>{void start(x).catch(()=>{process.send?.({ready:false});void stop();});});

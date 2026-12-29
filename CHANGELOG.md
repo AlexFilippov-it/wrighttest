@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0 — Continuous Quality local candidate
+
+Candidate scope, pending measured combined acceptance:
+
+- Evidence-based grouping, comparable last successful Run, acknowledgement/resolution and potentially-flaky history without verdict mutation.
+- Existing approved read-only schedules extended with synthetic monitoring, incidents and alert delivery.
+- Narrow isolated native visual comparison against explicit compatible approved reference, safe result/report metadata.
+- Scoped event delivery and manually approved Jira/Linear issue creation/link; safe AI diagnosis, draft and monitor plan.
+
+See [release notes](docs/release/v0.9.0/release-notes.md) and [runner matrix](docs/continuous-quality.md). No external hosted CI or provider delivery is implied.
+
 ## 0.8.0 — Visual Quality local candidate
 
 - Added native explicit-baseline visual comparison with render-profile binding, masks, bounded image evidence and immutable approval/audit history.

@@ -1,5 +1,11 @@
 # Known Release Limitations
 
+## v0.9.0 — Continuous Quality candidate
+
+- Deterministic failure groups, potentially-flaky history and monitor observations must never rewrite assertions, CI verdicts or old Runs. Synthetic coverage is not service SLA. Recurring writes remain denied.
+- Notification/issue connectors require separately approved project egress and actual destination. Local protocol verification is not a real provider delivery guarantee. Unknown delivery/creation is ambiguous, not an instruction to retry. One-way manually approved create/link only; no automatic issue closing or broad external command execution.
+- Narrow authorized automated visual capability is a separate release gate; no protected raw image export or ordinary fallback. Existing protected file restrictions remain. See [runner matrix](../continuous-quality.md), [release notes](v0.9.0/release-notes.md).
+
 ## v0.8.0 — Visual Quality candidate
 
 - Visual comparison and file steps require eligible ordinary direct human Browser execution. Protected/isolated visual and file actions, native scoped CI file/image execution and recurring file actions are denied rather than downgraded. Visual mask selectors are not secret redaction, and render profiles are not interchangeable across OS/browser/device. Baseline approval is human Owner-only, never automatic after failure.

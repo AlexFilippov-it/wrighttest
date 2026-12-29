@@ -19,6 +19,7 @@ function nextOccurrence(row:Schedule,now:Date){
 }
 async function approval(tx:Prisma.TransactionClient,row:Schedule,actor:string){
  await requireProjectRole(row.projectId,actor,['OWNER'],tx);
+ if(await tx.qualityMonitor.findUnique({where:{scheduleId:row.id},select:{id:true}}))throw deny();
  if(row.enabled||!row.suiteId||row.testId||!row.environmentId)throw deny();
  const scope={projectId:row.projectId,environmentId:row.environmentId,kind:'suite' as const,targetId:row.suiteId,sideEffects:'READ_ONLY' as const,browserRequests:[]};
  const {cfg,bound}=await executionBinding(tx,actor,scope);
@@ -61,6 +62,7 @@ export async function pauseRecurring(id:string,actor:string){
   await tx.$queryRaw`SELECT id FROM "Schedule" WHERE id=${id} FOR UPDATE`;
   const row=await tx.schedule.findUnique({where:{id}});if(!row||!isRecurringSchedule(row))throw deny();
   await requireProjectRole(row.projectId,actor,['OWNER'],tx);
+  if(await tx.qualityMonitor.findUnique({where:{scheduleId:id},select:{id:true}}))throw deny();
   const a=row.workspaceActivation as ReadActivation|null;
   if(a?.kind==='RECURRING_EXECUTION')await tx.apiToken.updateMany({where:{id:a.tokenId,profile:'CI_EXECUTION',revokedAt:null},data:{revokedAt:new Date()}});
   const result=await tx.schedule.update({where:{id},data:{enabled:false}});

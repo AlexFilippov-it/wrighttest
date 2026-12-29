@@ -27,7 +27,7 @@ docker compose -f docker-compose.hub.yml pull
 docker compose -f docker-compose.hub.yml up -d --wait
 ```
 
-Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. v0.5.0 is the latest verified published release in this document; use the matching `0.5.0` tag for all five images and version-matched Compose/seccomp files. The v0.4.0 and v0.3.0 images remain historical rollback targets. v0.6.0, v0.7.0 and v0.8.0 are unpublished local candidates and must currently be built from source. Back up PostgreSQL and preserve encryption keys before upgrading; do not start a new release on the only copy of production data. See the [0.6.0 acceptance and restore evidence](release/v0.6.0/acceptance.md).
+Set `WRIGHTTEST_IMAGE_NAMESPACE` and `WRIGHTTEST_IMAGE_TAG` in `.env` to pin the images. v0.5.0 is the latest verified published release in this document; use the matching `0.5.0` tag for all five images and version-matched Compose/seccomp files. The v0.4.0 and v0.3.0 images remain historical rollback targets. v0.6.0, v0.7.0, v0.8.0 and v0.9.0 are unpublished local candidates and must currently be built from source. Back up PostgreSQL and preserve encryption keys before upgrading; do not start a new release on the only copy of production data. See the [0.6.0 acceptance and restore evidence](release/v0.6.0/acceptance.md).
 
 ### Windows checkout and shell scripts
 
@@ -59,7 +59,7 @@ docker compose --profile isolated-browser ps
 
 4. Verify backend health and confirm the isolated runtime is ready without disabling security. Sign in, configure an AI provider and approve an explicit Browser Isolation scope in the target project's Security settings as Owner. Use only a permitted primary origin plus necessary read-only dependencies, policy lifetime, request budget and explicit operation approval. See [AI Workspace](ai-workspace.md#3-browser-exploration-and-execution). A running service by itself is not proof of effective Chromium sandboxing; unavailable runtime or invalid approval must fail closed.
 
-For the verified published v0.5.0 release, Docker Hub installs must use **its matching Compose file and seccomp file**, `WRIGHTTEST_IMAGE_TAG=0.5.0`, and all five matching tags. The two runtime images `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway` were published for amd64/arm64; the three base application images are amd64. Do not select the unpublished 0.6.0, 0.7.0 or 0.8.0 tags. Each candidate remains subject to its own release gates. Use the same `.env` settings, then:
+For the verified published v0.5.0 release, Docker Hub installs must use **its matching Compose file and seccomp file**, `WRIGHTTEST_IMAGE_TAG=0.5.0`, and all five matching tags. The two runtime images `sacha1bu/wrighttest-isolated-browser` and `sacha1bu/wrighttest-isolated-gateway` were published for amd64/arm64; the three base application images are amd64. Do not select the unpublished 0.6.0, 0.7.0, 0.8.0 or 0.9.0 tags. Each candidate remains subject to its own release gates. Use the same `.env` settings, then:
 
 ```bash
 docker compose -f docker-compose.hub.yml --profile isolated-browser pull
@@ -100,3 +100,5 @@ The local MCP server uses stdio and an API token. Follow [MCP Server](mcp-server
 - Disk pressure: inspect `docker system df -v` and host disk usage first. Do not run prune commands against a shared Docker host without reviewing ownership.
 
 For the v0.8.0 candidate preserve the approved baseline/artifact store and database together; review [runner capabilities](visual-quality.md). No host Playwright or separate image/axe service is required. Existing private/runtime protections stay enabled. Upgrade acceptance and exact release revision are recorded separately.
+
+The v0.9.0 candidate keeps the existing native runtime, queue and scheduler. Preserve the existing PostgreSQL/approved visual storage and secrets when rehearsing an upgrade. Configure [monitoring](synthetic-monitoring.md) and [integration egress](quality-integrations.md) independently of Browser target approvals. Do not copy real connector/provider credentials to the disposable fixtures. See the [candidate matrix](continuous-quality.md).

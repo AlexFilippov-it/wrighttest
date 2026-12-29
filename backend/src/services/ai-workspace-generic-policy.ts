@@ -1,3 +1,4 @@
+import {failureAnalysisOperation,failureTrendsOperation,issueDraftOperation,monitorOperation,isIntelligenceOperation} from './ai-workspace-intelligence-policy';
 import type {AiWorkspaceTask,AiProvider} from '@prisma/client';
 import {normalizeObservedEndpoint} from './security-endpoints';
 import {createHash} from 'node:crypto';
@@ -55,6 +56,7 @@ export const draftEditSchema=z.discriminatedUnion('kind',[
  z.strictObject({kind:z.literal('PATCH'),index:draftIndex,patch:draftPatch})
 ]);
 export const genericOperationSchema=z.discriminatedUnion('kind',[
+ failureAnalysisOperation,failureTrendsOperation,issueDraftOperation,monitorOperation,
  z.strictObject({kind:z.literal('ANSWER'),answer:z.string().trim().min(1).max(1500)}),
  z.strictObject({kind:z.literal('VIEW_CHECK'),checkId:id}),
  z.strictObject({kind:z.literal('DISCOVER'),authenticated:z.literal(true).optional(),url:z.string().min(1).max(1024),run:z.boolean(),checkId:id.optional(),insertAt:draftIndex.optional(),referenceTaskId:id.optional(),referenceStepIndex:draftIndex.optional()}),
@@ -116,11 +118,12 @@ export function isPrimaryScheduleRequest(prompt:string){
  return /^(?:(?:create|add|set up|make)\s+(?:(?:a|an|new|daily|weekly|recurring)\s+){0,4}schedule\b|schedule\s+(?=.*(?:daily|weekly|every|at\s+[0-9]))|(?:создай|создать|добавь|установи)\s+(?:(?:новое|ежедневное|еженедельное|регулярное)\s+){0,4}расписани[\p{L}]*|запланируй(?:\s|$))/iu.test(text);
 }
 export const isNetworkOperation=(op:GenericOperation)=>op.kind==='DISCOVER'||op.kind==='RUN_CHECK'||op.kind==='RUN_SUITE'||((op.kind==='CREATE_CHECK'||op.kind==='EDIT_CHECK'||op.kind==='CREATE_WORKFLOW'||op.kind==='CREATE_SUITE')&&op.run);
-export const needsScope=(op:GenericOperation)=>isNetworkOperation(op)||op.kind==='PASSIVE_ANALYSIS'||op.kind==='UNTESTED_ENDPOINTS'||op.kind==='CREATE_CHECK'||op.kind==='EDIT_CHECK'||op.kind==='CREATE_WORKFLOW'||op.kind==='CREATE_SUITE'||op.kind==='DISCOVERY_EDIT';
+export const needsScope=(op:GenericOperation)=>isNetworkOperation(op)||op.kind==='PASSIVE_ANALYSIS'||op.kind==='UNTESTED_ENDPOINTS'||op.kind==='CREATE_CHECK'||op.kind==='EDIT_CHECK'||op.kind==='CREATE_WORKFLOW'||op.kind==='CREATE_SUITE'||op.kind==='DISCOVERY_EDIT'||op.kind==='CREATE_MONITOR';
 export function parseGenericModelOutput(raw:z.infer<typeof genericModelSchema>):{operation:GenericOperation,explanation:string}{
   try{
     const source=JSON.parse(raw.operationJson);
     const operation=genericOperationSchema.parse(source);
+    if(isIntelligenceOperation(operation))throw Error(); // only the dedicated, grounded intelligence planner may author these
     if(operation.kind==='DISCOVER'||operation.kind==='DISCOVERY_EDIT'||operation.kind==='RUN_SUITE'&&operation.nativeSideEffects)throw Error();
     if(operation.kind==='EDIT_CHECK'&&operation.replaceHttpAssertion&&!replacementOnly(operation))throw Error();
     if(operation.kind==='CREATE_WORKFLOW'){

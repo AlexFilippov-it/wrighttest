@@ -1,0 +1,29 @@
+export type FailureState='OPEN'|'ACKNOWLEDGED'|'RESOLVED';
+export type FailureCategory='APPLICATION'|'TEST'|'INFRASTRUCTURE'|'PERMISSION'|'UNKNOWN';
+export type FailureSource='MANUAL'|'AI'|'CI'|'SCHEDULE'|'UNKNOWN';
+export type ComparablePass={runId:string;finishedAt:string};
+export type FailureGroup={id:string;projectId:string;environmentId:string|null;checkId:string;checkName:string;environmentName:string|null;state:FailureState;category:FailureCategory;confidence:'HYPOTHESIS'|'UNKNOWN';code:string;facts:unknown;comparison:'COMPARABLE'|'UNKNOWN';checkRevision:string|null;stepIndex:number|null;firstSeen:string;lastSeen:string;count:number;lastRunId:string;lastSource:FailureSource;lastComparablePass:ComparablePass|null;revision:number};
+export type Flake={potentiallyFlaky:boolean;attempts:Array<{runId:string;outcome:'PASS'|'FAIL';finishedAt:string}>;passCount:number;failCount:number;switches:number;excludedCount:number;windowDays:number;maxAttempts:number};
+export type FailureOccurrence={runId:string;stepIndex:number|null;occurredAt:string;source:FailureSource;suiteId?:string|null;code:string;facts:unknown};
+export type FailureDetail={group:FailureGroup;occurrences:FailureOccurrence[];history:Array<{state:FailureState;reason:string;at:string;actorId:string}>;flake:Flake;lastComparablePass:ComparablePass|null};
+export type FailureRunInfo={comparison:'COMPARABLE'|'UNKNOWN';group:FailureGroup|null;occurrence?:FailureOccurrence|null;flake:Flake|null;lastComparablePass:ComparablePass|null};
+export type FailureFilters={state?:FailureState;environmentId?:string;checkId?:string;suiteId?:string;source?:FailureSource;category?:FailureCategory;since?:string;sort:'recent'|'occurrences';limit:number;cursor?:string};
+export type Coverage={planned:number;completed:number;passed:number;assertionFailed:number;unavailable:number;skipped:number;missing:number;pending?:number;successRate:number|null};
+export type MonitorState='UNKNOWN'|'HEALTHY'|'DEGRADED'|'INCIDENT_OPEN'|'RECOVERED'|'PAUSED'|'STALE'|'UNAVAILABLE';
+export type MonitorDraft={name:string;environmentId:string;targetKind:'check'|'suite';targetId:string;intervalMinutes:number;timezone:string;failureThreshold:number;recoveryThreshold:number;destinationIds:string[]};
+export type MonitorView=Omit<MonitorDraft,'destinationIds'>&{id:string;scheduleId:string;state:MonitorState;enabled:boolean;latestOutcome:string|null;lastSuccessAt:string|null;lastObservationAt:string|null;nextRunAt:string|null;activeIncidentId:string|null;maintenanceUntil:string|null;coverage24h:Coverage;coverage7d:Coverage;latestReason:string|null;destinations:Array<{id:string;revision:number}>};
+export type MonitorTick={id:string;occurrenceAt:string;startedAt?:string|null;finishedAt?:string|null;outcome:string;reason?:string|null;runId?:string|null;suiteRunId?:string|null};
+export type MonitorIncident={id:string;state?:string;status?:string;openedAt:string;recoveredAt?:string|null;openRunId?:string|null;recoveryRunId?:string|null;openingTickId?:string|null;recoveryTickId?:string|null;supersededAt?:string|null};
+export type MonitorDetail=MonitorView&{ticks:MonitorTick[];incidents:MonitorIncident[]};
+export type MonitorPreview={version:string;name?:string;targetKind?:string;targetId?:string;environmentId?:string;intervalMinutes?:number;timezone?:string;failureThreshold?:number;recoveryThreshold?:number;nextRunAt?:string|null;destinations?:Array<{id:string;revision:number;name?:string}>;[key:string]:unknown};
+export type Delivery={id:string;eventId:string;channelId:string;channelVersion:number;kind:string;status:string;attempts:number;nextAttemptAt:string|null;createdAt:string;updatedAt:string;code?:string|null;payload:unknown};
+export type IssueProvider='jira'|'linear';
+export type IssueSubject='FAILURE_GROUP'|'MONITOR_INCIDENT';
+export type IssueConnector={id:string;name:string;provider:IssueProvider;destination?:string;revision:number;enabled?:boolean;egressApproved:boolean;mode?:string;config?:Record<string,unknown>};
+export type IssuePreview={previewId:string;digest:string;title:string;description:string;providerPayload?:unknown;provider:IssueProvider;destination:string;expiresAt:string;mode?:string};
+export type IssueLink={id:string;connectorId:string;provider?:IssueProvider;destination?:string;status:string;externalId?:string|null;externalKey?:string|null;externalUrl?:string|null;history?:unknown;createdAt:string;updatedAt:string;mode?:string;code?:string|null};
+export const failureStates:FailureState[]=['OPEN','ACKNOWLEDGED','RESOLVED'];
+export const failureCategories:FailureCategory[]=['APPLICATION','TEST','INFRASTRUCTURE','PERMISSION','UNKNOWN'];
+export const failureSources:FailureSource[]=['MANUAL','AI','CI','SCHEDULE','UNKNOWN'];
+export function safeIssueUrl(value?:string|null){if(!value)return undefined;try{const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password?u.href:undefined;}catch{return undefined;}}
+export function finiteCount(value:unknown){return typeof value==='number'&&Number.isFinite(value)&&value>=0?value:0;}

@@ -8,6 +8,7 @@ import { createSuiteRun } from './suite-runner';
 import { runScheduledShop } from './ai-workspace-shop';
 import {isRecurringSchedule,runRecurringSchedule} from './recurring-execution';
 import { isControlledGenericSchedule } from './ai-workspace-schedule-policy';
+import {runMonitorSchedule} from './quality-monitor';
 
 class SchedulerService {
   private tasks = new Map<string, ReturnType<typeof cron.schedule>>();
@@ -24,6 +25,7 @@ class SchedulerService {
       try {
         if(isRecurringSchedule(schedule)){
           if(context.execution?.reason!=='scheduled')return;
+          const monitorResult=await runMonitorSchedule(schedule,context.date);if(monitorResult!==null){if(monitorResult==='STOP')this.unregister(schedule.id);return;}
           const result=await runRecurringSchedule(schedule,context.date);if(result==='STOP')this.unregister(schedule.id);return;
         }
         if(isControlledGenericSchedule(schedule)){

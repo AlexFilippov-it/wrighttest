@@ -1,3 +1,7 @@
+import {planWorkspaceIntelligence,bindWorkspaceMonitor,saveWorkspaceMonitor} from './ai-workspace-intelligence';
+import {isIntelligenceOperation,intelligenceIntent} from './ai-workspace-intelligence-policy';
+import {bindIsolatedVisualReferences} from './visual-store';
+import type {IsolatedVisualReference} from './visual-types';
 import {qualityAuthoringIntent,qualityInventory,compileQualityAuthoring,validateQualityAuthoredSteps,qualityResultBrief,requiresOrdinaryQuality,isQualityStep,QUALITY_AUTHORING_SYSTEM,QUALITY_WORKSPACE_NOTICE,QUALITY_WORKSPACE_NOTICE_RU} from './ai-workspace-quality';
 import {semanticBrowserAssetsOptional} from './isolated-browser-guard-policy';
 import {z} from 'zod';
@@ -103,7 +107,7 @@ async function loadCheck(tx:Tx,scope:Namespace,checkId:string){
   if(!check||!sameCheckEnv(check,scope))throw new WorkspaceError(404,'NOT_FOUND');
   return check;
 }
-async function inspectCheck(tx:Tx,scope:Namespace,input:Pick<Test,'url'|'steps'|'testData'|'useProjectAuthentication'|'device'>,config:SecurityConfiguration,selectedCase?:number,execute=true,privateGrant?:PrivateGrant|null){
+async function inspectCheck(tx:Tx,scope:Namespace,input:Pick<Test,'url'|'steps'|'testData'|'useProjectAuthentication'|'device'>,config:SecurityConfiguration,selectedCase?:number,execute=true,privateGrant?:PrivateGrant|null,allowIsolatedVisual=false){
   // The trusted worker can load an explicitly approved existing saved state,
   // never launch an independent refresh/login as part of this plan.
   const profile=await tx.projectAuthState.findUnique({where:{projectId_environmentId:scope},select:{id:true,enabled:true,updatedAt:true}});
@@ -130,7 +134,7 @@ async function inspectCheck(tx:Tx,scope:Namespace,input:Pick<Test,'url'|'steps'|
 
   if(full.some(x=>x.action==='sharedBlockRef'))throw authFailure();
   // No fallback from a protected execution into the ordinary human-only visual/files path.
-  if(execute&&requiresOrdinaryQuality(full))throw authFailure();
+  if(execute&&requiresOrdinaryQuality(full)&&(!allowIsolatedVisual||!browserIsolation||process.env.WRIGHTTEST_ISOLATED_BROWSER_RUNTIME!=='compose'||full.some(s=>s.action==='uploadFile'||s.action==='downloadAssert')||input.useProjectAuthentication))throw authFailure();
   const connectionIds=[...new Set(full.flatMap(x=>x.databaseConnectionId?[x.databaseConnectionId]:[]))];
   const connections=await tx.databaseConnection.findMany({where:{id:{in:connectionIds},projectId:scope.projectId,accessMode:'READ_ONLY'},select:{id:true,name:true,provider:true,accessMode:true,host:true,port:true,database:true,updatedAt:true},orderBy:{id:'asc'}});
   if(connections.length!==connectionIds.length)throw authFailure();
@@ -166,7 +170,7 @@ async function commonBinding(tx:Tx,scope:Namespace){
   if(!environment)throw new WorkspaceError(404,'NOT_FOUND');
   return genericDigest({environment,vars});
 }
-type CheckBinding={check:Test|undefined;input:Pick<Test,'url'|'steps'|'testData'|'useProjectAuthentication'|'device'>;name:string;selectedCase?:number;expanded:{steps:Step[],groups:unknown[]};connections:Array<{id:string;host:string;port:number;database:string;accessMode:string;updatedAt:Date}>;browserOrigins:string[];httpOrigins:string[];browserIsolation:BrowserExecutionPolicy|null;binding:unknown};
+type CheckBinding={check:Test|undefined;input:Pick<Test,'url'|'steps'|'testData'|'useProjectAuthentication'|'device'>;name:string;selectedCase?:number;expanded:{steps:Step[],groups:unknown[]};connections:Array<{id:string;host:string;port:number;database:string;accessMode:string;updatedAt:Date}>;browserOrigins:string[];httpOrigins:string[];browserIsolation:BrowserExecutionPolicy|null;binding:unknown;visualReferences?:IsolatedVisualReference[]};
 type BoundPlan={binding:string,details:Record<string,unknown>,checks:CheckBinding[],suite?:{row:Awaited<ReturnType<Tx['suite']['findFirst']>>;config:ReturnType<typeof normalizeSuiteConfig>},schedule?:Awaited<ReturnType<Tx['schedule']['findFirst']>>,endpointIds?:string[],draft?:{check?:Test,name:string,url:string,steps:Step[]}};
 type CompoundOperation=Extract<GenericOperation,{kind:'CREATE_WORKFLOW'}>;
 export const scheduleDraftNotice='Disabled draft. A separate Owner approval can enable a read-only recurring Suite without a model; legacy one-shot fixture restrictions remain unchanged.';
@@ -194,7 +198,7 @@ async function loadDiscoveryReference(tx:Tx,scope:Namespace,actor:string,operati
   if(!source||!step||!source.planVersion||workspacePlanVersion(source.id,source.scopeRevision,source.providerId,source.providerRevision,genericPlanSchema.parse(source.plan))!==source.planVersion)throw new WorkspaceError(409,'PLAN_STALE');
   return {step,source};
 }
-export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,operation:GenericOperation,revision:number,lock=false,requestText:string='',privateGrant?:PrivateGrant|null):Promise<BoundPlan>{
+export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,operation:GenericOperation,revision:number,lock=false,requestText:string='',privateGrant?:PrivateGrant|null,allowIsolatedVisual=false):Promise<BoundPlan>{
   const config=await genericScope(tx,scope,actorId,revision,lock,needsScope(operation));
   if((operation.kind==='DISCOVER'||operation.kind==='DISCOVERY_EDIT')&&operation.authenticated){
     if(!authenticatedDiscoveryIntent(requestText)||!operation.checkId)throw authFailure();await requireProjectRole(scope.projectId,actorId,['OWNER'],tx);
@@ -205,9 +209,14 @@ export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,opera
   const guardParts:unknown[]=[operation,revision];
   async function addCheck(check:Test|undefined,input:CheckBinding['input'],name:string,selectedCase?:number,execute=true){
     if(!config)throw authFailure();
-    const inspected=await inspectCheck(tx,scope,input,config,selectedCase,execute,privateGrant);
-    result.checks.push({check,input,name,selectedCase,expanded:inspected.expanded,connections:inspected.connections,browserOrigins:inspected.browserOrigins,httpOrigins:inspected.httpOrigins,browserIsolation:inspected.browserIsolation,binding:inspected.binding});
-    guardParts.push({check,inspected:inspected.binding,selectedCase});
+    const inspected=await inspectCheck(tx,scope,input,config,selectedCase,execute,privateGrant,allowIsolatedVisual);
+    let visualReferences:IsolatedVisualReference[]|undefined;
+    if(execute&&allowIsolatedVisual&&inspected.expanded.steps.some(s=>s.action==='compareScreenshot')){
+      if(!check||!inspected.browserIsolation||inspected.expanded.steps.some(s=>['uploadFile','downloadAssert','executeSql','assertDatabaseResult','httpRequest'].includes(s.action)))throw authFailure();
+      try{visualReferences=await bindIsolatedVisualReferences(tx,{...scope,checkId:check.id,device:check.device,steps:inspected.expanded.steps,scopeRevision:config.revision,origins:inspected.browserOrigins});}catch{throw authFailure();}
+    }
+    result.checks.push({check,input,name,selectedCase,expanded:inspected.expanded,connections:inspected.connections,browserOrigins:inspected.browserOrigins,httpOrigins:inspected.httpOrigins,browserIsolation:inspected.browserIsolation,binding:inspected.binding,visualReferences});
+    guardParts.push({check,inspected:inspected.binding,selectedCase,...(visualReferences?{visualReferences}:{})});
     return inspected;
   }
   switch(operation.kind){
@@ -276,6 +285,12 @@ export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,opera
       result.details={after:{name:operation.name,executionMode:'SEQUENTIAL',run:operation.run},checks:checks.map(checkBrief),mappings:suiteConfig.mappings};
       guardParts.push(suiteConfig);break;
     }
+    case 'CREATE_MONITOR':{
+      if(intelligenceIntent(requestText)!=='CREATE_MONITOR')throw authFailure();
+      const checked=await bindWorkspaceMonitor(tx,scope,actorId,operation);
+      result.details=checked.details;guardParts.push(checked.binding);break;
+    }
+    case 'ANALYZE_FAILURE':case 'FAILURE_TRENDS':case 'DRAFT_ISSUE':throw new WorkspaceError(400,'UNSUPPORTED_TASK'); // terminal read-only intelligence is published only by its dedicated planner
     case 'CREATE_SCHEDULE':{
       validateDraftSchedule(operation);
       if(Boolean(operation.testId)===Boolean(operation.suiteId))throw new WorkspaceError(400,'INVALID_RESPONSE');
@@ -629,6 +644,21 @@ export async function planGenericTask(task:TaskRow,lease:string,provider:AiProvi
   const candidateCheckId=targetCheckId??lastCheck?.checkId;
   const currentCheckId=candidateCheckId&&inventory.checks.some(c=>c.id===candidateCheckId)?candidateCheckId:undefined;
   if(targetCheckId&&!currentCheckId)throw new WorkspaceError(404,'NOT_FOUND');
+  // Dedicated intelligence requests cannot fall through to generic authoring or execution.
+  const priorFailure=[...previous].reverse().map(row=>genericPlanSchema.safeParse(row.plan)).find(p=>p.success&&['ANALYZE_FAILURE','DRAFT_ISSUE'].includes(p.data.operation.kind));
+  const previousRunId=priorFailure?.success&&(priorFailure.data.operation.kind==='ANALYZE_FAILURE'||priorFailure.data.operation.kind==='DRAFT_ISSUE')?priorFailure.data.operation.runId:undefined;
+  if(intelligenceIntent(task.prompt,!!previousRunId)){
+    const intelligence=await planWorkspaceIntelligence(prisma,{scope,actorId:task.actorId,prompt:task.prompt,language:task.language,currentCheckId,explicitCheckId:targetCheckId,previousRunId,provider,signal,markModel:async()=>{
+      const marked=await prisma.aiWorkspaceTask.updateMany({where:{id:task.id,status:'PLANNING',leaseToken:lease,modelCalls:0},data:{modelCalls:1}});if(marked.count!==1)throw new WorkspaceError(409,'UNKNOWN_RESULT');
+    }});
+    if(!intelligence||signal.aborted)throw new WorkspaceError(409,'PLAN_STALE');
+    const op=intelligence.operation,monitor=op.kind==='CREATE_MONITOR';
+    const boundMonitor=monitor?await bindGenericPlan(prisma,scope,task.actorId,op,task.scopeRevision,false,task.prompt):null;
+    const details=boundMonitor?.details??intelligence.details;const binding=boundMonitor?.binding??genericDigest({operation:op,scope,revision:task.scopeRevision,details});
+    const plan=workspacePlanJson(genericPlanSchema.parse({targetUrl:task.targetUrl,expectedStatus:200,checkId:null,timeoutMs:Math.min(config?.requestTimeoutMs??30000,30000),operation:op,binding,details,explanation:intelligence.summary,steps:[{kind:'PREPARE',title:'Prepare grounded operation'},{kind:'EXECUTE',title:'Execute approved operation'},{kind:'REPORT',title:'Observed result'}]}));
+    const output=report(task,{...(intelligence.checkId?{checkId:intelligence.checkId}:{}),...(intelligence.runId?{runId:intelligence.runId}:{})},{kind:op.kind,...details});
+    const updated=await prisma.aiWorkspaceTask.updateMany({where:{id:task.id,status:'PLANNING',leaseToken:lease,modelCalls:intelligence.modelCalls},data:{status:monitor?'AWAITING_CONFIRMATION':'SUCCEEDED',plan:json(plan),planVersion:workspacePlanVersion(task.id,task.scopeRevision,task.providerId,task.providerRevision,plan),...(monitor?{}:{...(intelligence.checkId?{checkId:intelligence.checkId}:{}),report:json({...output,summary:intelligence.summary})}),steps:json(monitor?createStates():[{kind:'PREPARE',status:'SUCCEEDED'},{kind:'EXECUTE',status:'SKIPPED'},{kind:'REPORT',status:'SUCCEEDED'}]),leaseUntil:null,leaseToken:null}});if(updated.count!==1)throw new WorkspaceError(409,'PLAN_STALE');return;
+  }
   const qualityIntent=qualityAuthoringIntent(task.prompt);
   let localCandidate:unknown=qualityIntent?null:localInteractiveIntent(task.prompt,currentCheckId)??localExistingSuiteRun(task.prompt,inventory.suites);
   const currentSteps=inventory.checks.find(c=>c.id===currentCheckId)?.steps??[];
@@ -927,6 +957,13 @@ export async function executeGenericTask(task:TaskRow,lease:string){
       const first=runtime.checks[0],run=await tx.testRun.create({data:{...checkRunData(current,first,first.check!.id),suiteRunId:sr.id,suiteOrder:0}});
       await tx.aiWorkspaceTask.update({where:{id:current.id},data:{...links,status:'WAITING_RUN',runId:run.id,suiteRunId:sr.id,steps:json(states(current,{PREPARE:{status:'SUCCEEDED',result:{suiteRuntimeBinding:runtime.binding}},EXECUTE:{status:'RUNNING',result:{suiteRunId:sr.id}}}))}});return null;
     }
+    if(operation.kind==='CREATE_MONITOR'){
+      const saved=await saveWorkspaceMonitor(tx,scope,current.actorId,operation);
+      const summary=current.language==='ru'?'Монитор сохранён и выключен. Для запуска расписания отдельно подтвердите активацию в Monitors.':'Monitor saved and disabled. Separately approve activation in Monitors to start the schedule.';
+      const output=report(current,{scheduleId:saved.scheduleId,...(operation.targetKind==='check'?{checkId:operation.targetId}:{suiteId:operation.targetId})},{kind:operation.kind,monitorId:saved.id,scheduleId:saved.scheduleId,scheduleEnabled:false,activationRequired:true,after:plan.details.monitor});
+      await tx.aiWorkspaceTask.update({where:{id:current.id},data:{status:'SUCCEEDED',scheduleId:saved.scheduleId,...(operation.targetKind==='check'?{checkId:operation.targetId}:{suiteId:operation.targetId}),report:json({...output,summary}),steps:json(states(current,{PREPARE:{status:'SUCCEEDED'},EXECUTE:{status:'SUCCEEDED'},REPORT:{status:'SUCCEEDED'}}))}});return null;
+    }
+    if(isIntelligenceOperation(operation))throw new WorkspaceError(400,'UNSUPPORTED_TASK');
     if(operation.kind==='CREATE_SCHEDULE'){
       const updated=await tx.schedule.create({data:{name:operation.name,cron:operation.cron,timezone:operation.timezone,projectId:scope.projectId,
         environmentId:scope.environmentId,testId:operation.testId,suiteId:operation.suiteId,enabled:false,...(operation.suiteId?{workspaceTaskRef:current.id,workspaceActivation:{kind:"RECURRING_EXECUTION_DRAFT"}}:{})}});
@@ -992,7 +1029,7 @@ export async function executeGenericTask(task:TaskRow,lease:string){
   if(changedSchedule)schedulerService.register(changedSchedule);
   if(nativeSubmission.submit)await nativeSubmission.submit().catch(()=>undefined);
 }
-export type GenericRunGuard={kind:'GENERIC';paceBrowser?:boolean;skipHeavyAssets?:boolean;taskId:string;projectId:string;origins:string[];requestBudget:number;projectRequestsPerMinute:number;originRequestsPerMinute:number;timeoutMs:number;deadlineAt:Date;browserOrigins:string[];httpOrigins:string[];browserIsolation?:BrowserExecutionPolicy;environmentId?:string;browserRequests:Array<{method:string;url:string}>;privateGrant?:PrivateGrant|null;workspacePrivateReadOnly?:boolean;connections:Array<{id:string;host:string;port:number;database:string;accessMode:string;updatedAt:Date}>};
+export type GenericRunGuard={kind:'GENERIC';paceBrowser?:boolean;skipHeavyAssets?:boolean;taskId:string;projectId:string;origins:string[];requestBudget:number;projectRequestsPerMinute:number;originRequestsPerMinute:number;timeoutMs:number;deadlineAt:Date;browserOrigins:string[];httpOrigins:string[];browserIsolation?:BrowserExecutionPolicy;environmentId?:string;browserRequests:Array<{method:string;url:string}>;privateGrant?:PrivateGrant|null;workspacePrivateReadOnly?:boolean;monitorReadOnly?:boolean;visualReferences?:IsolatedVisualReference[];connections:Array<{id:string;host:string;port:number;database:string;accessMode:string;updatedAt:Date}>};
 export async function assertGenericRunGuard(run:TestRun,steps:unknown,task:TaskRow):Promise<GenericRunGuard>{
   if(task.status!=='WAITING_RUN'||task.deadlineAt<=new Date()||run.runMode!=='NORMAL'||run.environmentId!==task.session.environmentId)throw new WorkspaceError(409,'PLAN_STALE');
   const plan=safePlan(task),scope=ns(task.session);
@@ -1041,6 +1078,7 @@ export async function assertGenericRunGuard(run:TestRun,steps:unknown,task:TaskR
 }
 export async function genericRequestBudget(guard:GenericRunGuard,url:string,method:string,transport:'browser'|'http',resourceType?:string,fresh?:()=>Promise<void>){
   if(guard.workspacePrivateReadOnly&&(transport!=='browser'||!discoveryReadOnlyRequest(url,method,resourceType)))throw authFailure();
+  if((guard.monitorReadOnly||guard.visualReferences?.length)&&!discoveryReadOnlyRequest(url,method,resourceType))throw authFailure();
   if(transport==='browser'&&guard.browserIsolation)assertBrowserRequestPolicy(guard.browserIsolation,url,method,resourceType);
   const parsed=genericScopedUrl(url,transport==='browser'?[...guard.browserOrigins,...(guard.browserIsolation?.dependencyOrigins??[])]:guard.httpOrigins);
   const mutation=transport==='browser'&&!['GET','HEAD','OPTIONS'].includes(method);

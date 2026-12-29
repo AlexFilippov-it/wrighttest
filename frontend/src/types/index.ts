@@ -271,7 +271,7 @@ export interface DashboardIssue {
   checkName: string;
   projectId: string;
   projectName: string;
-  status: 'Failed' | 'Flaky' | 'Failing repeatedly';
+  status: 'Failed' | 'Flaky' | 'Potentially flaky' | 'Failing repeatedly';
   latestRunId: string;
   latestRunAt: string;
   latestFailedRunId: string;
@@ -398,7 +398,7 @@ export interface ProjectAuthProfile {
   authCheck: Pick<Test, 'id' | 'name'>;
 }
 
-export type NotificationChannelType = 'telegram' | 'slack';
+export type NotificationChannelType = 'telegram' | 'slack' | 'webhook' | 'smtp';
 
 export interface NotificationChannel {
   id: string;
@@ -406,6 +406,8 @@ export interface NotificationChannel {
   type: NotificationChannelType;
   name: string;
   config: Record<string, string>;
+  revision?: number;
+  egressApproved?: boolean;
   onFailed: boolean;
   onRecovered: boolean;
   onPassed: boolean;
@@ -416,6 +418,7 @@ export interface NotificationChannel {
 }
 
 export interface Schedule {
+  monitorId?: string|null;
   workspaceControlled?: boolean;
   id: string;
   name: string;

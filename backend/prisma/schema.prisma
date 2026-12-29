@@ -16,6 +16,10 @@ model Project {
   tests               Test[]
   environments        Environment[]
   channels            NotificationChannel[]
+  notificationDeliveries NotificationDelivery[]
+  issueConnectors IssueConnector[]
+  externalIssuePreviews ExternalIssuePreview[]
+  externalIssueLinks ExternalIssueLink[]
   suites              Suite[]
   suiteRuns           SuiteRun[]
   schedules           Schedule[]
@@ -267,6 +271,7 @@ model Schedule {
   createdAt     DateTime     @default(now())
   runs          TestRun[]
   suiteRuns     SuiteRun[]
+  qualityMonitor QualityMonitor?
 }
 
 model Environment {
@@ -516,6 +521,10 @@ model NotificationChannel {
   enabled        Boolean   @default(true)
   lastTestAt     DateTime?
   lastTestStatus String?
+  revision Int @default(1)
+  encryptedConfig String?
+  egressApprovedAt DateTime?
+  revokedAt DateTime?
   createdAt      DateTime  @default(now())
 }
 
@@ -961,4 +970,246 @@ model VisualBaselineAudit {
   reason String
   createdAt DateTime @default(now())
   @@index([baselineId,createdAt])
+}
+
+/// Derived terminal-run facts. No assertion values, target URLs or raw evidence.
+model FailureRunFact {
+  runId String @id
+  projectId String
+  environmentId String?
+  checkId String
+  suiteId String?
+  source String
+  checkRevision String?
+  comparisonKey String?
+  comparisonMetadata Json?
+  verdict String @default("PENDING")
+  capturedAt DateTime @default(now())
+  finishedAt DateTime?
+  @@index([projectId, environmentId, checkId, comparisonKey, finishedAt], map: "FailureRunFact_scope_comparison_finished_idx")
+  @@index([projectId, verdict, finishedAt])
+}
+
+/// Analytical group; never changes the native Run verdict.
+model FailureGroup {
+  id String @id @default(cuid())
+  projectId String
+  environmentId String?
+  checkId String
+  fingerprint String @unique
+  comparisonKey String?
+  checkRevision String?
+  stepIndex Int?
+  code String
+  category String
+  confidence String
+  facts Json
+  state String @default("OPEN")
+  episode Int @default(1)
+  revision Int @default(1)
+  firstSeen DateTime
+  lastSeen DateTime
+  count Int @default(1)
+  lastRunId String
+  lastSource String
+  stateUpdatedAt DateTime @default(now())
+  @@index([projectId, lastSeen, id])
+  @@index([projectId, state, lastSeen])
+  @@index([projectId, environmentId, checkId])
+  @@index([projectId, count, id])
+}
+
+model FailureOccurrence {
+  runId String @id
+  groupId String
+  projectId String
+  environmentId String?
+  stepIndex Int?
+  occurredAt DateTime
+  source String
+  suiteId String?
+  code String
+  facts Json
+  @@index([groupId, occurredAt, runId])
+  @@index([projectId, source, occurredAt])
+  @@index([projectId, suiteId, occurredAt])
+}
+
+model FailureGroupAudit {
+  id String @id @default(cuid())
+  groupId String
+  projectId String
+  state String
+  reason String
+  actorId String?
+  episode Int
+  at DateTime @default(now())
+  @@index([groupId, at, id])
+}
+
+/// Durable delivery records; channel ID deliberately remains after revocation.
+model NotificationDelivery {
+ id String @id @default(cuid())
+ projectId String
+ project Project @relation(fields:[projectId],references:[id],onDelete:Cascade)
+ channelId String
+ channelVersion Int
+ eventId String
+ kind String
+ payload Json
+ status String @default("PENDING")
+ code String?
+ attempts Int @default(0)
+ nextAttemptAt DateTime?
+ claimToken String?
+ claimedAt DateTime?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@unique([projectId,eventId,channelId,channelVersion], map:"NotificationDelivery_event_destination_key")
+ @@index([projectId,createdAt,id])
+ @@index([status,nextAttemptAt])
+}
+
+/// One-way issue connector; config contains masked metadata only.
+model IssueConnector {
+ id String @id @default(cuid())
+ projectId String
+ project Project @relation(fields:[projectId],references:[id],onDelete:Cascade)
+ provider String
+ name String
+ config Json
+ encryptedConfig String
+ revision Int @default(1)
+ egressApprovedAt DateTime?
+ revokedAt DateTime?
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@index([projectId,createdAt])
+}
+model ExternalIssuePreview {
+ id String @id @default(cuid())
+ projectId String
+ project Project @relation(fields:[projectId],references:[id],onDelete:Cascade)
+ actorId String
+ connectorId String
+ connectorRevision Int
+ subjectType String
+ subjectId String
+ episode Int
+ subjectRevision Int
+ payload Json
+ digest String
+ expiresAt DateTime
+ createdAt DateTime @default(now())
+ @@index([expiresAt])
+ @@index([projectId,subjectType,subjectId])
+}
+model ExternalIssueLink {
+ id String @id @default(cuid())
+ projectId String
+ project Project @relation(fields:[projectId],references:[id],onDelete:Cascade)
+ connectorId String
+ connectorRevision Int
+ subjectType String
+ subjectId String
+ episode Int
+ previewId String?
+ correlationId String
+ payloadDigest String?
+ status String
+ code String?
+ externalId String?
+ externalKey String?
+ externalUrl String?
+ retryAfterAt DateTime?
+ history Json @default("[]")
+ actorId String
+ createdAt DateTime @default(now())
+ updatedAt DateTime @updatedAt
+ @@unique([projectId,connectorId,subjectType,subjectId,episode], map:"ExternalIssueLink_subject_destination_key")
+ @@index([projectId,subjectType,subjectId,episode])
+ @@index([status,updatedAt])
+}
+
+
+// v0.9 continuous quality is a projection over the existing recurring native executor.
+model QualityMonitor {
+  id                  String    @id @default(cuid())
+  projectId           String
+  scheduleId          String    @unique
+  schedule            Schedule  @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  name                String
+  environmentId       String
+  targetKind          String
+  targetId            String
+  intervalMinutes     Int
+  timezone            String
+  failureThreshold    Int       @default(2)
+  recoveryThreshold   Int       @default(1)
+  destinations        Json      @default("[]")
+  revision            Int       @default(1)
+  approvalVersion     String?
+  state               String    @default("UNKNOWN")
+  failureStreak       Int       @default(0)
+  successStreak       Int       @default(0)
+  watermarkAt         DateTime?
+  lastObservationAt   DateTime?
+  lastSuccessAt       DateTime?
+  latestOutcome       String?
+  latestReason        String?
+  activeIncidentId    String?
+  notifiedIncidentId  String?
+  maintenanceUntil    DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  ticks               QualityMonitorTick[]
+  incidents           QualityMonitorIncident[]
+  windows             QualityMonitorWindow[]
+  @@index([projectId, updatedAt])
+}
+
+model QualityMonitorTick {
+  id               String    @id @default(cuid())
+  monitorId        String
+  monitor          QualityMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  revision         Int
+  occurrenceAt     DateTime
+  tokenId          String?
+  invocationId     String?   @unique
+  runId            String?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  outcome          String    @default("PENDING")
+  reason           String?
+  createdAt        DateTime  @default(now())
+  @@unique([monitorId, revision, occurrenceAt])
+  @@index([monitorId, occurrenceAt])
+  @@index([outcome, createdAt])
+}
+
+model QualityMonitorIncident {
+  id               String    @id @default(cuid())
+  monitorId        String
+  monitor          QualityMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  projectId        String
+  revision         Int
+  openingTickId    String    @unique
+  recoveryTickId   String?   @unique
+  openedAt         DateTime
+  recoveredAt      DateTime?
+  supersededAt     DateTime?
+  @@index([monitorId, openedAt])
+  @@index([projectId, openedAt])
+}
+
+model QualityMonitorWindow {
+  id               String    @id @default(cuid())
+  monitorId        String
+  monitor          QualityMonitor @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  revision         Int
+  cron             String
+  timezone         String
+  startedAt        DateTime
+  endedAt          DateTime?
+  @@index([monitorId, startedAt])
 }

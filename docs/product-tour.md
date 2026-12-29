@@ -2,6 +2,38 @@
 
 Selected product screens use a separate synthetic demo project and the real running application. The release captures are 1440 × 900 viewport images, not full-page scroll captures. Results represent the particular demonstrated Checks and observations, not a universal success rate. See [screenshot workflow](screenshot-workflow.md).
 
+## Continuous Quality (v0.9.0 local candidate)
+
+[Failure groups](failure-intelligence.md) · [Synthetic monitoring](synthetic-monitoring.md) · [Approved integrations](quality-integrations.md) · [Runner matrix](continuous-quality.md). Actual English 1440 × 900 screenshots from authorized synthetic local acceptance:
+
+![Failure intelligence grouping and comparable prior successful runs, separate environment and revision](release/v0.9.0/screenshots/failure-groups.png)
+
+*Ten actual native Runs; the three repeated compatible occurrences are distinct from other environment/revision/steps.*
+
+![Actual comparable functional outcome timeline showing potentially flaky, two PASS, four FAIL and three transitions](release/v0.9.0/screenshots/potentially-flaky.png)
+
+*Potentially flaky is a transparent diagnostic measure, not a root cause or CI exemption.*
+
+![Monitor unavailable after revoked permission, no next tick, coverage and recovered synthetic incident](release/v0.9.0/screenshots/monitor-incidents.png)
+
+*The final screen shows UNAVAILABLE after explicit scope revocation, with no scheduled next tick. Coverage is one real elapsed scheduler tick; recovery history includes accelerated native acceptance events, not elapsed production uptime. A second complete episode ran under maintenance without additional notification.*
+
+![Two actual local synthetic webhook deliveries, OPEN and RECOVERY, once each](release/v0.9.0/screenshots/alert-deliveries.png)
+
+*Actual local HTTPS HMAC sink received one open and one recovery. Third-party providers remain NOT VERIFIED.*
+
+![Actual GPT-6 Luna issue draft explicitly says nothing was externally sent](release/v0.9.0/screenshots/ai-issue-draft.png)
+
+*Local issue preview only. Jira/Linear adapter verification used isolated protocol fixtures, not a real provider workspace.*
+
+![Actual GPT-6 Luna read-only monitor plan with exact existing Suite and approved synthetic webhook destination](release/v0.9.0/screenshots/ai-monitor-plan.png)
+
+*The monitor draft was created disabled and separately approved by a human; real native scheduler execution then needed no additional model call.*
+
+![Actual native scoped CLI visual assertion FAIL with 238994 of 276000 differing pixels and restricted image evidence](release/v0.9.0/screenshots/protected-visual-ci.png)
+
+*The exact approved baseline detected CSS mismatch; metadata-only protected result, no raw image export or ordinary fallback.*
+
 ## Visual Quality (v0.8.0 local candidate)
 
 The new native Browser quality steps support eligible human-approved baseline comparison, automated accessibility audit, registered synthetic upload and verified download events. [Runner capabilities](visual-quality.md) · [Visual regression](visual-regression.md) · [Accessibility](accessibility-testing.md) · [Browser files](browser-file-testing.md). Actual English 1440 × 900 captures from the disposable synthetic candidate:

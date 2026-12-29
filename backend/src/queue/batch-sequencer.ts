@@ -3,6 +3,7 @@ import { decryptProjectVariableValue, decryptRunVariablesSnapshot, encryptRunVar
 import { generateTestDataValue } from '../services/test-data-generators';
 import { testQueue } from './queue';
 import {nativeDefinitionBinding} from '../services/native-execution';
+import {recordFailureIntelligence} from '../services/failure-intelligence';
 import {resolveLogicalDatabaseBindings} from '../services/database-bindings';
 import { expandSharedBlockReferences } from '../services/shared-blocks';
 
@@ -134,6 +135,7 @@ export async function enqueueTestRun(run: QueueableRun) {
         finishedAt: new Date()
       }
     });
+    await recordFailureIntelligence(run.id).catch(()=>undefined);
     throw error;
   }
 

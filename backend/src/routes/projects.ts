@@ -1,3 +1,4 @@
+import {projectPotentialFlakes} from '../services/failure-intelligence';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import bcrypt from 'bcrypt';
 import { z } from 'zod';
@@ -203,6 +204,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
       }
     }
 
+    const comparableFlakes=await projectPotentialFlakes(accessibleProjects.map(p=>p.id));
     const result: ProjectListItem[] = accessibleProjects.map((project) => {
       const projectRecentRuns = recentRunsByProject.get(project.id) ?? [];
       const projectLatestRuns = latestRunsByProject.get(project.id) ?? [];
@@ -212,10 +214,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
       const failedRuns30d = projectRecentRuns.filter((run) => run.status === 'FAILED').length;
       const passRate30d = totalRuns30d > 0 ? Math.round((passedRuns30d / totalRuns30d) * 100) : null;
       const failedChecks = projectLatestRuns.filter((run) => run.status === 'FAILED').length;
-      const flakyChecks = project.tests.filter((test) => {
-        const runs = recentRuns.filter((run) => run.testId === test.id).map((run) => run.status);
-        return runs.includes('PASSED') && runs.includes('FAILED');
-      }).length;
+      const flakyChecks = new Set(comparableFlakes.filter(f=>f.projectId===project.id).map(f=>f.checkId)).size;
 
       let health: ProjectListItem['health'] = 'no_runs';
       if (totalRuns30d > 0) {
@@ -387,10 +386,7 @@ export async function projectRoutes(fastify: FastifyInstance) {
       const latestRun = latestRunsByTest.get(test.id)?.[0];
       return latestRun?.status === 'FAILED';
     }).length;
-    const flakyChecks = project.tests.filter((test) => {
-      const statuses = recentRuns.filter((run) => run.testId === test.id).map((run) => run.status);
-      return statuses.includes('PASSED') && statuses.includes('FAILED');
-    }).length;
+    const flakyChecks = new Set((await projectPotentialFlakes([project.id])).map(f=>f.checkId)).size;
     const activeSchedules = new Map<string, { id: string; name: string; cron: string; enabled: boolean }>();
     for (const schedule of project.schedules) {
       activeSchedules.set(schedule.id, schedule);

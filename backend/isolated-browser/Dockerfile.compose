@@ -12,7 +12,10 @@ LABEL org.opencontainers.image.title="WrightTest isolated browser" org.openconta
 WORKDIR /runtime
 COPY --from=deps --chown=1000:1000 /app/node_modules/playwright /runtime/node_modules/playwright
 COPY --from=deps --chown=1000:1000 /app/node_modules/playwright-core /runtime/node_modules/playwright-core
-COPY --chown=1000:1000 backend/isolated-browser/compose-protocol.cjs backend/isolated-browser/compose-browser.cjs backend/isolated-browser/compose-browser-job.cjs backend/isolated-browser/sandbox-check.cjs /runtime/
+COPY --from=deps --chown=1000:1000 /app/node_modules/pixelmatch /runtime/node_modules/pixelmatch
+COPY --from=deps --chown=1000:1000 /app/node_modules/pngjs /runtime/node_modules/pngjs
+COPY --chown=1000:1000 backend/src/services/visual-image-worker.cjs backend/src/services/visual-renderer.cjs /runtime/
+COPY --chown=1000:1000 backend/isolated-browser/visual-capture.cjs backend/isolated-browser/compose-protocol.cjs backend/isolated-browser/compose-browser.cjs backend/isolated-browser/compose-browser-job.cjs backend/isolated-browser/sandbox-check.cjs /runtime/
 RUN node -e "if(require('playwright/package.json').version!=='1.61.0')process.exit(1)" && install -d -o 1000 -g 1000 -m 0700 /run/wt-browser-control /run/wt-proxy
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright HOME=/tmp LANG=C.UTF-8
 USER 1000:1000

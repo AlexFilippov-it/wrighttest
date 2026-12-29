@@ -6,7 +6,8 @@ import net from 'node:net';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import ipaddr from 'ipaddr.js';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser,type Page,type ElementHandle,type Locator } from 'playwright';
+import type {IsolatedVisualReference,IsolatedVisualMetrics} from './visual-types';
 import {composeBrowserAvailable,launchComposeBrowser} from './isolated-browser-compose';
 
 const exec = promisify(execFile);
@@ -18,7 +19,9 @@ type Net = {Name:string; Id:string; Internal:boolean; Driver:string; EnableIPv6:
 type Container = {Id:string;Config:{Labels:Record<string,string>};NetworkSettings:{Networks:Record<string,{IPAddress:string}>}};
 type Pin = {origin:string;address:string};
 export type IsolatedBrowserOptions = {origins:string[];deadlineAt:Date;requestBudget:number;signal?:AbortSignal;privatePins?:Pin[]};
-export type IsolatedBrowser = {browser:Browser;close:()=>Promise<void>};
+export type VisualCaptureOptions={type:'png';animations:'disabled';caret:'hide';mask:Locator[];maskColor:'#000000';timeout:number;scale:'css'};
+export type IsolatedVisualCompare=(page:Page,target:ElementHandle|undefined,options:VisualCaptureOptions,ref:IsolatedVisualReference,baseline:Buffer)=>Promise<IsolatedVisualMetrics>;
+export type IsolatedBrowser = {browser:Browser;close:()=>Promise<void>;compareVisual?:IsolatedVisualCompare};
 const error = (stage?:string) => new Error('Isolated Browser unavailable or denied'+(stage?' ('+stage+')':'')+'; no fallback is permitted.');
 const safeEnv = () => {
   const keys=['PATH','HOME','USER','DOCKER_CONFIG','DOCKER_CONTEXT','DOCKER_HOST','DOCKER_CERT_PATH','DOCKER_TLS_VERIFY'];

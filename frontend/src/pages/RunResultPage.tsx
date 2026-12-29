@@ -22,6 +22,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { getProject, getRun, runTest, runTestWithEnvironment } from '../api/client';
 import AppHeader from '../components/AppHeader';
+import {FailureRunPanel} from '../components/continuous/FailureIntelligence';
 import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import RunStatusBadge from '../components/RunStatusBadge';
@@ -451,6 +452,7 @@ export default function RunResultPage() {
             </Card>
           </Col>
 
+          {run?.status==='FAILED'&&run.test?.project&&<Col span={24}><FailureRunPanel projectId={run.test.project.id} runId={run.id}/></Col>}
           {run&&!isActive&&run.test?.project&&<Col span={24}><BrowserApiObservations runId={run.id} projectId={run.test.project.id}/></Col>}
 
           {hasQuarantinedArtifacts && (

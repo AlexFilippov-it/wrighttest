@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rename, rm, rmdir, writeFile, lstat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-const version='0.8.0';
+const version='0.9.0';
 type Verdict='PASS'|'FAIL'|'ERROR'|'PENDING';
 type Summary={apiVersion:number;executionId:string;runId:string|null;status:string;verdict:Verdict;runUrl:string|null;counts:{total:number;passed:number;failed:number;broken:number;skipped:number};checks:Array<{name:string;status:string}>};
 class CliError extends Error{constructor(public code:number,message:string){super(message);}}
@@ -94,7 +94,7 @@ async function main(){
     finally{if(temp)await rm(temp,{recursive:true,force:true});}
   }
   const compatible=await request('/version') as {apiVersion:number,version:string};
-  if(compatible.apiVersion!==1||!/^0\.(?:6|7|8)\./.test(compatible.version))throw new CliError(2,'Incompatible server; WrightTest v0.6.x, v0.7.x or v0.8.x API is required.');
+  if(compatible.apiVersion!==1||!/^0\.(?:6|7|8|9)\./.test(compatible.version))throw new CliError(2,'Incompatible server; WrightTest v0.6.x, v0.7.x, v0.8.x or v0.9.x API is required.');
   let s:Summary;let waitFailure=false;
   if(cmd==='run'){
     const project=required(v.project,'project ID'),environment=required(v.environment,'environment ID'),target=required(kind==='suite'?v.suite:v.check,kind+' ID');

@@ -10,7 +10,7 @@ WrightTest executes an existing Check or Suite using its native queue and run hi
 npm ci
 npm run build -w cli
 npm pack -w cli --pack-destination .
-npm install --global ./wrighttest-cli-0.8.0.tgz
+npm install --global ./wrighttest-cli-0.9.0.tgz
 wrighttest --version
 ```
 
@@ -54,3 +54,5 @@ npm exec --yes --package=allure-commandline@2.34.0 -- allure generate \
 Java 17 is required. The output contains summary.json, JUnit XML and native Allure results. The actual Allure generator creates interactive HTML; retain it as a private artifact. Run/SuiteRun UI also has JUnit and Allure results downloads. Export uses safe structured metadata, stable identifiers and timings; raw request/response, DB parameters, DOM, trace, credentials and quarantined artifacts are not included. An export failure cannot be a successful requested gate. External GitHub/GitLab jobs have not yet been executed for this RC. They are explicitly deferred to the consolidated pre-publication acceptance: run the approved success and functional-assertion-failure workflows on both providers; ensure job verdict matches the CLI exit code and both positive/negative JUnit and Allure artifacts remain retrievable. An infrastructure or policy-denial result is separately exit 2 and must never turn a mandatory gate green. No push is required now, and the example files are not proof that hosted jobs passed.
 
 For v0.8.0 quality gates, eligible read-only accessibility Checks can contribute safe structured verdicts to a native Suite with existing Browser/HTTP/SQL/contract Checks. Compare screenshot and synthetic Browser file operations are not supported by the scoped CI/recurring path in this MVP. Reports do not export raw quality images, file data or DOM. See the [runner capability matrix](visual-quality.md); no hosted v0.8.0 job is claimed.
+
+The v0.9.0 candidate adds a separately verified narrow isolated visual gate: actual synthetic CLI PASS0, CSS mismatch FAIL1, incompatible profile ERROR2 with matching JUnit/Allure, and one approved scheduler tick. New reference must be compatible and Owner approved; no ordinary fallback, raw protected screenshot export or automatic baseline promotion. The established native CLI exit codes are unchanged: no flake classification, incident state, diagnosis or issue status overrides an assertion failure. See the [candidate runner matrix](continuous-quality.md); no hosted v0.9.0 job is claimed.

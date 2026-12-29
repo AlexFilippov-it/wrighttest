@@ -58,6 +58,10 @@ Review each section, dependency, assertion, capture and actual Run. A generated 
 
 See [HTTP/API testing](api-testing.md), [database testing](database-testing.md), and [user guide](user-guide.md).
 
+### Diagnose failures, prepare monitor and issue (v0.9.0 candidate)
+
+Ask about a selected existing Check/Run, comparable last success and recurring failure observations. Safe factual evidence and plausible causes are separate; an unknown last good is not fabricated. A prepared issue or monitor plan is not permission to send or activate. Confirm exact destination, existing target, read-only eligibility, cadence and thresholds separately. No AI approval of scope/baseline or changing expected behavior to green. [Failure Intelligence](failure-intelligence.md) · [Synthetic Monitoring](synthetic-monitoring.md) · [Integrations](quality-integrations.md).
+
 ### Author Visual Quality steps (v0.8.0 candidate)
 
 Ask to create a saved Browser quality Check or insert a specific quality step with a grounded target: compare a unique product region while masking the supplied changing timestamp; audit serious/critical accessibility violations; download and assert a separately supplied expected filename/hash; use a registered synthetic file reference and real input locator. Review the typed draft and preserve all previous business assertions. AI never approves a baseline, resolves an unknown expected hash from observation, weakens a threshold, drops a rule, launches an unapproved write or sees raw bytes/images. Ordinary-only quality authoring requires exact human-supplied safe selectors and remains explicitly UNVERIFIED until actual separate native execution. If a target is missing or ambiguous, the supported path is clarification, not a guessed selector. For visual baseline capture and file execution use the separately approved eligible ordinary human Check run; a protected or CI path cannot switch to ordinary automatically. See [Visual Quality runner capabilities](visual-quality.md).

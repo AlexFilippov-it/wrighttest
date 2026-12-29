@@ -11,6 +11,8 @@ import { createSuiteRunRows, submitSuiteRun } from './suite-runner';
 import {createNativeCheckRunRows} from './native-execution';
 import { enqueueTestRun } from '../queue/batch-sequencer';
 import {currentPrivateGrant} from './private-execution';
+import {monitorReadOnlySteps} from './monitor-policy';
+import type {Step} from '../types/step';
 
 export const executionBase = '/v1/executions';
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -86,7 +88,7 @@ export async function executionBinding(tx:Prisma.TransactionClient,actor:string,
   if(!cfg)throw deny();
   if(scope.kind==='suite'&&scope.dataCaseIndex!==undefined)throw deny();
   const privateGrant=await currentPrivateGrant(tx,{projectId:scope.projectId,environmentId:scope.environmentId});
-  const bound=await bindGenericPlan(tx,{projectId:scope.projectId,environmentId:scope.environmentId},actor,operation(scope),cfg.revision,false,'',privateGrant);
+  const bound=await bindGenericPlan(tx,{projectId:scope.projectId,environmentId:scope.environmentId},actor,operation(scope),cfg.revision,false,'',privateGrant,scope.sideEffects==='READ_ONLY');
   if(!bound.checks.length)throw deny();
   if(scope.sideEffects==='READ_ONLY'&&(scope.browserRequests.length||bound.checks.some(c=>c.expanded.steps.some(s=>s.http&&!['GET','HEAD','OPTIONS'].includes(s.http.method)))))throw deny();
   if(scope.sideEffects==='SYNTHETIC_ISOLATED'&&(bound.checks.some(c=>c.browserOrigins.length>0&&!c.browserIsolation||c.expanded.steps.some(s=>s.http&&!['GET','HEAD','OPTIONS'].includes(s.http.method)&&s.http.followRedirects!==false))||bound.suite?.row?.executionMode==='INDEPENDENT'))throw deny();
@@ -135,10 +137,12 @@ export async function createScopedExecutionRows(tx:Prisma.TransactionClient,iden
       // simply a bearer token. A failed write outcome must not be replayed.
       await tx.$queryRaw`SELECT id FROM "Environment" WHERE id=${input.environmentId} FOR UPDATE`;
       currentToken(await tx.apiToken.findUnique({where:{id:identity.tokenId}}),identity);
-      if(scheduleId){await tx.$queryRaw`SELECT id FROM "Schedule" WHERE id=${scheduleId} FOR UPDATE`;const schedule=await tx.schedule.findUnique({where:{id:scheduleId}});const activation=schedule?.workspaceActivation as {kind?:string;tokenId?:string;cron?:string;timezone?:string}|null;if(!schedule?.enabled||schedule.projectId!==input.projectId||schedule.environmentId!==input.environmentId||schedule.suiteId!==input.targetId||activation?.kind!=='RECURRING_EXECUTION'||activation.tokenId!==identity.tokenId||schedule.cron!==activation.cron||schedule.timezone!==activation.timezone)throw deny();}
+      const monitor=scheduleId?await tx.qualityMonitor.findUnique({where:{scheduleId}}):null;
+      if(scheduleId){await tx.$queryRaw`SELECT id FROM "Schedule" WHERE id=${scheduleId} FOR UPDATE`;const schedule=await tx.schedule.findUnique({where:{id:scheduleId}});const activation=schedule?.workspaceActivation as {kind?:string;tokenId?:string;cron?:string;timezone?:string;version?:string}|null;const nativeTarget=monitor?monitor.projectId===input.projectId&&monitor.environmentId===input.environmentId&&monitor.targetKind===input.kind&&monitor.targetId===input.targetId&&monitor.approvalVersion===activation?.version&&identity.scope.sideEffects==='READ_ONLY'&&(input.kind==='suite'?schedule?.suiteId===input.targetId&&schedule.testId===null:schedule?.testId===input.targetId&&schedule.suiteId===null):input.kind==='suite'&&schedule?.suiteId===input.targetId;if(!schedule?.enabled||schedule.projectId!==input.projectId||schedule.environmentId!==input.environmentId||!nativeTarget||activation?.kind!=='RECURRING_EXECUTION'||activation.tokenId!==identity.tokenId||schedule.cron!==activation.cron||schedule.timezone!==activation.timezone)throw deny();}
       await requireProjectRole(input.projectId,identity.actorId,['OWNER'],tx);
       const {cfg,bound}=await executionBinding(tx,identity.actorId,identity.scope,identity.scope.scopeRevision);
       if(bound.binding!==identity.scope.binding)throw stale();
+      if(monitor&&bound.checks.some(c=>!monitorReadOnlySteps(c.expanded.steps as Step[])))throw deny();
       if(identity.scope.sideEffects==='SYNTHETIC_ISOLATED'){
         const [active]=await tx.$queryRaw<Array<{blocked:boolean}>>`SELECT EXISTS(
           SELECT 1 FROM "ExecutionInvocation" i LEFT JOIN "TestRun" r ON r."executionInvocationId"=i.id
@@ -216,12 +220,14 @@ export async function assertExecutionGuard(run:TestRun,steps:unknown):Promise<Ge
   const parsed=savedScopeSchema.safeParse(token?.ciScope);
   if(!parsed.success)throw deny();
   const scope=parsed.data;
-  if(run.scheduleId){const schedule=await prisma.schedule.findUnique({where:{id:run.scheduleId}});const activation=schedule?.workspaceActivation as {kind?:string;tokenId?:string}|null;if(!schedule?.enabled||activation?.kind!=='RECURRING_EXECUTION'||activation.tokenId!==inv.tokenId)throw deny();}
+  const monitor=run.scheduleId?await prisma.qualityMonitor.findUnique({where:{scheduleId:run.scheduleId}}):null;
+  if(run.scheduleId){const schedule=await prisma.schedule.findUnique({where:{id:run.scheduleId}});const activation=schedule?.workspaceActivation as {kind?:string;tokenId?:string;version?:string}|null;if(!schedule?.enabled||activation?.kind!=='RECURRING_EXECUTION'||activation.tokenId!==inv.tokenId||monitor&&(monitor.approvalVersion!==activation.version||monitor.projectId!==inv.projectId||monitor.environmentId!==inv.environmentId||monitor.targetId!==inv.targetId||monitor.targetKind!==inv.kind||scope.sideEffects!=='READ_ONLY'))throw deny();}
   currentToken(token,{tokenId:inv.tokenId,actorId:inv.actorId,scope});
   if(scope.projectId!==inv.projectId||scope.environmentId!==inv.environmentId||scope.kind!==inv.kind||scope.targetId!==inv.targetId||scope.binding!==inv.binding)throw deny();
   await requireProjectRole(inv.projectId,inv.actorId,['OWNER']);
   const {cfg,bound,privateGrant}=await executionBinding(prisma,inv.actorId,scope,inv.scopeRevision);
   if(bound.binding!==inv.binding)throw stale();
+  if(monitor&&bound.checks.some(c=>!monitorReadOnlySteps(c.expanded.steps as Step[])))throw deny();
   if(parent&&(parent.status!=='RUNNING'||parent.projectId!==inv.projectId||parent.environmentId!==inv.environmentId||parent.suiteId!==scope.targetId||!genericEqual(parent.configSnapshot,bound.suite?.config)||(parent.executionMode==='SEQUENTIAL'&&parent.currentOrder!==run.suiteOrder)))throw stale();
   if(!parent&&(scope.kind!=='check'||run.testId!==scope.targetId))throw deny();
   const selected=bound.checks[parent?run.suiteOrder??-1:0];
@@ -229,12 +235,12 @@ export async function assertExecutionGuard(run:TestRun,steps:unknown):Promise<Ge
   const isolation=selected.browserIsolation;
   const deadlineAt=new Date(Math.min(workspaceDeadline,token!.expiresAt!.getTime(),cfg.expiresAt?.getTime()??0,inv.createdAt.getTime()+Math.min(cfg.runTimeoutMs*(bound.checks.length+1),900000),run.startedAt.getTime()+Math.min(cfg.runTimeoutMs,isolation?.runTimeoutMs??Infinity),isolation?Date.parse(isolation.expiresAt):Infinity));
   if(deadlineAt<=new Date())throw stale();
-  return {kind:'GENERIC',paceBrowser:scope.sideEffects==='READ_ONLY'&&Boolean(isolation),taskId:run.id,projectId:inv.projectId,environmentId:inv.environmentId,
+  return {kind:'GENERIC',...(monitor?{monitorReadOnly:true}:{}),paceBrowser:scope.sideEffects==='READ_ONLY'&&Boolean(isolation),taskId:run.id,projectId:inv.projectId,environmentId:inv.environmentId,
     origins:[...new Set([...selected.browserOrigins,...selected.httpOrigins,...(isolation?.dependencyOrigins??[])])],
     requestBudget:Math.min(cfg.requestBudget,isolation?.requestBudget??Infinity),
     projectRequestsPerMinute:cfg.projectRequestsPerMinute,originRequestsPerMinute:cfg.originRequestsPerMinute,
     timeoutMs:Math.min(cfg.requestTimeoutMs,isolation?.requestTimeoutMs??Infinity),deadlineAt,browserOrigins:selected.browserOrigins,httpOrigins:selected.httpOrigins,
-    ...(isolation?{browserIsolation:isolation}:{}),browserRequests:scope.browserRequests,privateGrant,connections:selected.connections};
+    ...(isolation?{browserIsolation:isolation}:{}),browserRequests:scope.browserRequests,privateGrant,visualReferences:selected.visualReferences,connections:selected.connections};
 }
 
 

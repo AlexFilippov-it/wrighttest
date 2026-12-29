@@ -17,7 +17,7 @@ export type ShopWorkspaceWorkflow = { kind: 'SHOP_CHECKOUT'; connectionId: strin
   | { kind: 'SHOP_RESCHEDULE'; sourceTaskId: string; dailyTime: string; timezone: string };
 export type GenericWorkspaceWorkflow = { kind: 'GENERIC'; targetCheckId?:string };
 export type WorkspaceWorkflow = ShopWorkspaceWorkflow | GenericWorkspaceWorkflow;
-export const GENERIC_OPERATION_KINDS = ['DISCOVER','DISCOVERY_EDIT','CREATE_DRAFT','EDIT_DRAFT','VIEW_CHECK','ANSWER','CREATE_CHECK', 'EDIT_CHECK', 'RUN_CHECK', 'RUN_SUITE', 'RESCHEDULE', 'HISTORY', 'COMPARE_RUNS', 'USES_VARIABLE', 'PASSIVE_ANALYSIS', 'UNTESTED_ENDPOINTS', 'CREATE_WORKFLOW', 'CREATE_SUITE', 'CREATE_SCHEDULE', 'CLARIFY'] as const;
+export const GENERIC_OPERATION_KINDS = ['DISCOVER','DISCOVERY_EDIT','CREATE_DRAFT','EDIT_DRAFT','VIEW_CHECK','ANSWER','CREATE_CHECK', 'EDIT_CHECK', 'RUN_CHECK', 'RUN_SUITE', 'RESCHEDULE', 'HISTORY', 'COMPARE_RUNS', 'USES_VARIABLE', 'PASSIVE_ANALYSIS', 'UNTESTED_ENDPOINTS', 'CREATE_WORKFLOW', 'CREATE_SUITE', 'CREATE_SCHEDULE', 'ANALYZE_FAILURE', 'FAILURE_TRENDS', 'DRAFT_ISSUE', 'CREATE_MONITOR', 'CLARIFY'] as const;
 export type GenericWorkspaceOperationKind = typeof GENERIC_OPERATION_KINDS[number];
 export type GenericWorkspaceOperation = {
   kind: GenericWorkspaceOperationKind;
@@ -27,6 +27,7 @@ export type GenericWorkspaceOperation = {
   checks?: { key: string; name: string; url: string; steps: Step[] }[];
   mappings?: { sourceKey: string; outputVariable: string; targetKey: string; targetVariable: string; required: boolean; expectedType?: string }[];
   schedule?: { name: string; cron: string; timezone: string };
+  runId?:string; days?:number; targetKind?:'check'|'suite'; targetId?:string; intervalMinutes?:number; failureThreshold?:number; recoveryThreshold?:number; destinationIds?:string[];
   testId?: string; question?: string; answer?: string; edits?: Array<{kind:string; index?:number; from?:number; to?:number; steps?:Step[]; patch?:Record<string,unknown>}>;
 };
 export type ShopWorkspacePlan = { kind: ShopWorkspaceKind; connectionId: string; connectionRevision: string | number; dailyTime: string; timezone: string; productName: string; price: number; sourceTaskId?: string; sourcePlanVersion?: string; suiteId?: string; scheduleId?: string | null; previousCron?: string | null };

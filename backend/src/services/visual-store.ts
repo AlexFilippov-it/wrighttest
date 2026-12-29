@@ -4,7 +4,7 @@ import {Prisma} from '@prisma/client';import type {VisualBaselineVersion,VisualC
 import prisma from '../prisma';
 import {inspectArtifact,openVerifiedArtifact,sealOrdinaryArtifact} from './artifact-provenance';
 import {MAX_IMAGE_BYTES,visualPngDimensions} from './visual-image';
-import {visualFail,visualProfileSchema,type VisualPendingEvidence,type VisualProfile} from './visual-types';
+import {visualFail,visualProfileSchema,type VisualPendingEvidence,type VisualProfile,type IsolatedVisualReference} from './visual-types';
 import {lockedSecurityScope,isCurrentScope} from './security-observations';
 import {requireProjectRole} from '../utils/project-access';
 import {expandSharedBlockReferences} from './shared-blocks';
@@ -94,6 +94,35 @@ export async function getActiveVisualVersion(scope:{projectId:string;environment
  if(!family){if(pinned)visualFail(409,'VISUAL_BASELINE_NOT_FOUND');return null;}
  const versionId=pinned??family.activeVersionId;if(!versionId)return null;
  const version=await prisma.visualBaselineVersion.findFirst({where:{id:versionId,baselineId:family.id}});if(!version)visualFail(409,'VISUAL_BASELINE_NOT_FOUND');return version!;
+}
+// Automation can only bind a previously reviewed, verified ordinary reference
+// whose exact capture renderer and Check prefix are known. No candidate creation.
+export async function bindIsolatedVisualReferences(tx:Tx,input:{projectId:string;environmentId:string;checkId:string;device:string|null;steps:readonly Step[];scopeRevision:number;origins:readonly string[]}):Promise<IsolatedVisualReference[]>{
+ const steps=input.steps;const visual=steps.flatMap((step,index)=>step.action==='compareScreenshot'?[{step,index}]:[]);
+ if(visual.length>4||new Set(visual.map(v=>v.step.stepInstanceId)).size!==visual.length)visualFail(409,'VISUAL_STEP_NOT_CURRENT');
+ const output:IsolatedVisualReference[]=[];
+ for(const {step,index} of visual){
+  if(!step.stepInstanceId||!step.visual)visualFail(409,'VISUAL_STEP_NOT_CURRENT');
+  const key={projectId:input.projectId,environmentId:input.environmentId,checkId:input.checkId,stepInstanceId:step.stepInstanceId!};
+  const family=await tx.visualBaseline.findUnique({where:{projectId_environmentId_checkId_stepInstanceId:key}});
+  const versionId=step.visual!.baselineId??family?.activeVersionId;if(!family||!versionId)visualFail(409,'VISUAL_BASELINE_NOT_FOUND');
+  const v=await tx.visualBaselineVersion.findFirst({where:{id:versionId!,baselineId:family!.id}});if(!v)visualFail(409,'VISUAL_BASELINE_NOT_FOUND');
+  const profile=visualProfileSchema.parse(v!.profile);
+  if(!profile.rendererFingerprint||profile.scopeRevision!==input.scopeRevision||!input.origins.includes(profile.origin)||profile.device!==input.device||profile.definitionDigest!==visualDefinitionDigest(steps,index)||profile.scope!==step.visual!.scope||profile.selector!==step.selector||visualDigest(profile.masks)!==visualDigest(step.visual!.masks??[])||profile.maxDiffRatio!==step.visual!.maxDiffRatio||profile.pixelThreshold!==step.visual!.pixelThreshold)visualFail(409,'VISUAL_PROFILE_MISMATCH');
+  // Positive ordinary provenance and exact immutable metadata. Do not retain
+  // any reference bytes in token/schedule binding or model context.
+  const source=await tx.testRun.findFirst({where:{id:v!.sourceRunId,testId:input.checkId,environmentId:input.environmentId,runMode:'NORMAL',status:{in:['PASSED','FAILED']},executionInvocationId:null,workspaceTaskRef:null},select:{id:true}});
+  if(!source||!/^[a-f0-9]{64}$/.test(v!.sha256)||v!.imageBytes<33||v!.imageBytes>MAX_IMAGE_BYTES||(await inspectArtifact(root(),{kind:'screenshot',projectId:input.projectId,runId:v!.sourceRunId,index:baselineIndex(v!.sourceStepIndex),filename:v!.filename})).status!=='verified')visualFail(409,'VISUAL_IMAGE_UNAVAILABLE');
+  output.push({stepInstanceId:step.stepInstanceId!,baselineId:family!.id,baselineVersionId:v!.id,revision:family!.revision,sha256:v!.sha256,imageBytes:v!.imageBytes,profile});
+ }
+ return output;
+}
+export async function readBoundVisualReference(key:{projectId:string;environmentId:string;checkId:string;stepInstanceId:string},ref:IsolatedVisualReference,pinned?:string){
+ const family=await prisma.visualBaseline.findUnique({where:{projectId_environmentId_checkId_stepInstanceId:key}});
+ if(!family||family.id!==ref.baselineId||family.revision!==ref.revision||(pinned??family.activeVersionId)!==ref.baselineVersionId)visualFail(409,'VISUAL_BASELINE_STALE');
+ const v=await prisma.visualBaselineVersion.findFirst({where:{id:ref.baselineVersionId,baselineId:family!.id}});
+ if(!v||v.sha256!==ref.sha256||v.imageBytes!==ref.imageBytes||!compatibleVisualProfile(v.profile,ref.profile))visualFail(409,'VISUAL_BASELINE_STALE');
+ return readBaselineImage(key.projectId,v!);
 }
 export async function getVisualState(input:{projectId:string;userId:string;environmentId:string;checkId:string;stepInstanceId:string}){
  return prisma.$transaction(async tx=>{

@@ -32,6 +32,13 @@ import { startWorkspaceOrchestrator } from './services/ai-workspace';
 import { aiProviderRoutes } from './routes/ai-providers';
 import { markHumanSession } from './utils/human-session';
 import { scheduleRoutes } from './routes/schedules';
+import {qualityMonitorRoutes} from './routes/quality-monitors';
+import {failureIntelligenceRoutes} from './routes/failure-intelligence';
+import {reconcileQualityMonitors} from './services/quality-monitor';
+import {reconcileFailureIntelligence} from './services/failure-intelligence';
+import {continuousIssueRoutes} from './routes/continuous-issues';
+import {drainContinuousDeliveries,migrateLegacyNotificationChannels} from './services/continuous-delivery';
+import {recoverContinuousIssues} from './services/continuous-issues';
 import { suiteRoutes } from './routes/suites';
 import { runRoutes } from './routes/runs';
 import { projectRoutes } from './routes/projects';
@@ -236,13 +243,22 @@ async function start() {
   await fastify.register(dashboardRoutes);
   await fastify.register(suiteRoutes);
   await fastify.register(scheduleRoutes);
+  await fastify.register(qualityMonitorRoutes);
+  await fastify.register(failureIntelligenceRoutes);
+  await fastify.register(continuousIssueRoutes);
   await fastify.register(testRoutes);
   await fastify.register(projectAuthRoutes);
   await fastify.register(runRoutes);
   await fastify.register(webhookRoutes);
   await fastify.register(recordingRoutes);
+  // Existing worker/scheduler own all actual Check execution. A bounded
+  // maintenance poll only reconciles durable metadata and notification outbox.
+  await migrateLegacyNotificationChannels();
   if (process.env.DISABLE_TEST_WORKER !== '1') {
     await startTestWorker();
+    let reconciling=false;
+    const reconcile=async()=>{if(reconciling)return;reconciling=true;try{await reconcileQualityMonitors();await reconcileFailureIntelligence();await recoverContinuousIssues();await drainContinuousDeliveries();}catch{fastify.log.warn('Continuous Quality reconciliation delayed.');}finally{reconciling=false;}};
+    await reconcile();const qualityTimer=setInterval(()=>{void reconcile();},3000);qualityTimer.unref();fastify.addHook('onClose',async()=>clearInterval(qualityTimer));
   }
   await schedulerService.loadAll();
   const stopWorkspace=startWorkspaceOrchestrator();

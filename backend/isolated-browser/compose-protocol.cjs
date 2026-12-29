@@ -11,6 +11,7 @@ const BROWSER_CONTROL='/run/wt-browser-control/control.sock';
 const PUBLIC_KEY=PROXY_DIR+'/gateway-public.pem';
 const proxyPath=job=>`${PROXY_DIR}/${job}.sock`;
 const browserPath=job=>`/run/wt-browser-control/${job}.sock`;
+const visualPath=job=>`/run/wt-browser-control/${job}.visual.sock`;
 const canonicalTicket=(job,deadline,wsPath,browserChallenge)=>JSON.stringify({audience:'wrighttest-isolated-browser-v1',job,deadline,wsPath,browserChallenge});
 function strictPath(path,kind){try{const st=fs.lstatSync(path);return !st.isSymbolicLink()&&(kind==='socket'?st.isSocket():st.isFile());}catch{return false;}}
 function unlinkOwned(path){try{const st=fs.lstatSync(path);if(!st.isSocket()||st.isSymbolicLink())throw Error('unsafe-path');fs.unlinkSync(path);}catch(e){if(e.code!=='ENOENT')throw e;}}
@@ -28,4 +29,4 @@ function startAdmin(path,handler){process.umask(0o077);const server=net.createSe
 function sign(secret,payload){return crypto.createHmac('sha256',Buffer.from(secret,'hex')).update(JSON.stringify(payload)).digest('hex');}
 function equalHex(a,b){return TOKEN.test(a)&&TOKEN.test(b)&&crypto.timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));}
 function onlyKeys(x,keys){return x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).sort().join(',')===keys.slice().sort().join(',');}
-module.exports={MAX,JOB,TOKEN,PROXY_DIR,GATEWAY_CONTROL,BROWSER_CONTROL,PUBLIC_KEY,proxyPath,browserPath,canonicalTicket,strictPath,unlinkOwned,readFrame,writeFrame,validJob,startAdmin,sign,equalHex,onlyKeys};
+module.exports={MAX,JOB,TOKEN,PROXY_DIR,GATEWAY_CONTROL,BROWSER_CONTROL,PUBLIC_KEY,proxyPath,browserPath,visualPath,canonicalTicket,strictPath,unlinkOwned,readFrame,writeFrame,validJob,startAdmin,sign,equalHex,onlyKeys};

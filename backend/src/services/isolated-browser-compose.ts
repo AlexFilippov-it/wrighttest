@@ -2,7 +2,7 @@ import {createHmac,randomBytes} from 'node:crypto';
 import {lstatSync} from 'node:fs';
 import net from 'node:net';
 import {chromium,type Browser} from 'playwright';
-import type {IsolatedBrowser,IsolatedBrowserOptions} from './isolated-browser-runtime';
+import type {IsolatedBrowser,IsolatedBrowserOptions,IsolatedVisualCompare} from './isolated-browser-runtime';
 
 type Pin={origin:string;address:string};
 const GATEWAY='/run/wt-gateway-control/control.sock';
@@ -40,6 +40,18 @@ export async function launchComposeBrowser(options:IsolatedBrowserOptions,pins:P
   const ready=await call(controller,{job,deadline,wsPath,signature:response.signature},deadline,options.signal);guard();if(Object.keys(ready).join(',')!=='ok')throw error();
   const path=`/run/wt-browser-control/${job}.sock`;if(!isSocket(path))throw error();
   // Pinned Playwright 1.61 supports ws+unix. No local or network TCP relay.
-  browser=await chromium.connect(`ws+unix://${path}:/${wsPath}`,{timeout:Math.min(15000,Math.max(1,deadline-Date.now()))});guard();browser.once('disconnected',abort);return{browser,close};
+  browser=await chromium.connect(`ws+unix://${path}:/${wsPath}`,{timeout:Math.min(15000,Math.max(1,deadline-Date.now()))});guard();browser.once('disconnected',abort);
+  const compareVisual:IsolatedVisualCompare=async(page,target,opts,ref,baseline)=>{
+   guard();const guid=(target??page as unknown as {_guid:string}) as unknown as {_guid?:string};const nonce=randomBytes(32).toString('hex');const path=`/run/wt-browser-control/${job}.visual.sock`;
+   if(!guid._guid||!ref.profile.rendererFingerprint)throw error();
+   const command=async(payload:Record<string,unknown>)=>{let socket:net.Socket|undefined;try{socket=await connect(path,deadline,options.signal);const r=await call(socket,{...payload,job,token:wsPath,nonce},deadline,options.signal);guard();return r;}finally{socket?.destroy();}};
+   try{
+    const ready=await command({kind:'ARM',guid:guid._guid,target:target?'ElementHandle':'Page',ref:baseline.toString('base64'),sha256:ref.sha256,bytes:ref.imageBytes,width:ref.profile.width,height:ref.profile.height,renderer:ref.profile.rendererFingerprint,pixelThreshold:ref.profile.pixelThreshold});if(Object.keys(ready).join(',')!=='ok')throw error();
+    const sentinel=target?await target.screenshot(opts):await page.screenshot({...opts,fullPage:false});try{if(sentinel.length!==0)throw error();}finally{sentinel.fill(0);}
+    const r=await command({kind:'RESULT'});if(Object.keys(r).sort().join(',')!=='diffPixels,height,ok,width'||r.width!==ref.profile.width||r.height!==ref.profile.height||!Number.isSafeInteger(r.diffPixels)||Number(r.diffPixels)<0||Number(r.diffPixels)>Number(r.width)*Number(r.height))throw error();
+    return {width:Number(r.width),height:Number(r.height),diffPixels:Number(r.diffPixels)};
+   }catch{abort();throw error();}
+  };
+  return{browser,close,compareVisual};
  }catch{await close().catch(()=>{});gateway?.destroy();controller?.destroy();if(browser?.isConnected())await browser.close().catch(()=>{});throw error();}
 }

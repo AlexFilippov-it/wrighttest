@@ -1,0 +1,23 @@
+# TEST ONLY: the existing compose gate accepts exactly one literal fixture
+# origin, only with NODE_ENV=test and one internal network/no default route.
+# No ordinary fallback or production override. Browser remains network:none.
+services:
+  backend:
+    environment:
+      NODE_ENV: test
+      BULLMQ_PREFIX: wrighttest-v090-fixture
+      WT_COMPOSE_TEST_ORIGINS: http://10.208.80.3:8080
+      WRIGHTTEST_RECURRING_TEST_SECONDS: '1'
+      WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK: '1'
+      WRIGHTTEST_INTEGRATION_WEBHOOK_URLS: '["https://127.0.0.1:8444/events"]'
+      NODE_EXTRA_CA_CERTS: /run/wt-monitor-fixture/ca.pem
+      WT09_WEBHOOK_SECRET: ${WT09_WEBHOOK_SECRET:?required}
+      WT_V080_FIXTURE_CONTROL: ${WT_V080_FIXTURE_CONTROL:?required}
+    volumes:
+      - ./output/v090-acceptance/private-fixture:/run/wt-monitor-fixture:ro
+      - ./scripts/fixtures/v090/webhook-sink.cjs:/run/wt-monitor-sink.cjs:ro
+  isolated-gateway:
+    environment:
+      NODE_ENV: test
+      WT_COMPOSE_TEST_ORIGINS: http://10.208.80.3:8080
+    networks: !override [v080_fixture]

@@ -77,6 +77,11 @@ import {
   refreshProjectAuthentication
 } from '../api/client';
 import AppHeader from '../components/AppHeader';
+import FailureIntelligence from '../components/continuous/FailureIntelligence';
+import MonitorPanel from '../components/continuous/MonitorPanel';
+import DeliveryHistory from '../components/continuous/DeliveryHistory';
+import ChannelPanel from '../components/continuous/ChannelPanel';
+import {IssueConnectorPanel} from '../components/continuous/IssueWorkflow';
 import { checkContainsUpload, confirmManualUpload } from '../utils/synthetic-upload-confirmation';
 import AppFooter from '../components/AppFooter';
 import RunStatusBadge from '../components/RunStatusBadge';
@@ -563,23 +568,6 @@ export default function ProjectPage() {
   const [environmentName, setEnvironmentName] = useState('');
   const [environmentRows, setEnvironmentRows] = useState<EnvironmentRowState[]>([createEnvRow()]);
   const [environmentSaving, setEnvironmentSaving] = useState(false);
-  const [channelModalOpen, setChannelModalOpen] = useState(false);
-  const [channelMode, setChannelMode] = useState<EntityMode>('create');
-  const [editingChannel, setEditingChannel] = useState<NotificationChannel | null>(null);
-  const [channelType, setChannelType] = useState<'telegram' | 'slack'>('telegram');
-  const [channelForm, setChannelForm] = useState<ChannelFormState>({
-    name: '',
-    botToken: '',
-    chatId: '',
-    webhookUrl: '',
-    onFailed: true,
-    onRecovered: true,
-    onPassed: false,
-    enabled: true
-  });
-  const [channelSaving, setChannelSaving] = useState(false);
-  const [channelTesting, setChannelTesting] = useState(false);
-  const [channelTestFeedback, setChannelTestFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [scheduleMode, setScheduleMode] = useState<EntityMode>('create');
   const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
@@ -909,234 +897,6 @@ export default function ProjectPage() {
       message.error(t('environments.duplicateFailed'));
     }
   };
-
-  const openChannelCreate = (type: 'telegram' | 'slack') => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    setChannelMode('create');
-    setEditingChannel(null);
-    setChannelType(type);
-    setChannelForm({
-      name: '',
-      botToken: '',
-      chatId: '',
-      webhookUrl: '',
-      onFailed: true,
-      onRecovered: true,
-      onPassed: false,
-      enabled: true
-    });
-    setChannelTestFeedback(null);
-    setChannelModalOpen(true);
-  };
-
-  const openChannelEdit = (channel: NotificationChannel) => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    setChannelMode('edit');
-    setEditingChannel(channel);
-    setChannelType(channel.type);
-    setChannelForm({
-      name: channel.name,
-      botToken: channel.type === 'telegram' ? channel.config.botToken ?? '' : '',
-      chatId: channel.type === 'telegram' ? channel.config.chatId ?? '' : '',
-      webhookUrl: channel.type === 'slack' ? channel.config.webhookUrl ?? '' : '',
-      onFailed: channel.onFailed,
-      onRecovered: channel.onRecovered,
-      onPassed: channel.onPassed,
-      enabled: channel.enabled
-    });
-    setChannelTestFeedback(null);
-    setChannelModalOpen(true);
-  };
-
-  const saveChannel = async () => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    if (!channelForm.name.trim()) {
-      message.error(t('alerts.nameRequired'));
-      return;
-    }
-
-    if (channelType === 'telegram') {
-      if (!channelForm.botToken.trim()) {
-        message.error(t('alerts.botTokenRequired'));
-        return;
-      }
-      if (!channelForm.chatId.trim()) {
-        message.error(t('alerts.chatIdRequired'));
-        return;
-      }
-    } else if (!channelForm.webhookUrl.trim()) {
-      message.error(t('alerts.webhookRequired'));
-      return;
-    } else if (!channelForm.webhookUrl.trim().startsWith('https://hooks.slack.com/services/')) {
-      message.error(t('alerts.webhookInvalid'));
-      return;
-    }
-
-    setChannelSaving(true);
-    try {
-      const payload: {
-        type: 'telegram' | 'slack';
-        name: string;
-        config: Record<string, string>;
-        onFailed: boolean;
-        onRecovered: boolean;
-        onPassed: boolean;
-        enabled: boolean;
-      } = channelType === 'telegram'
-        ? {
-            type: 'telegram',
-            name: channelForm.name.trim(),
-            config: {
-              botToken: channelForm.botToken.trim(),
-              chatId: channelForm.chatId.trim()
-            },
-            onFailed: channelForm.onFailed,
-            onRecovered: channelForm.onRecovered,
-            onPassed: channelForm.onPassed,
-            enabled: channelForm.enabled
-          }
-        : {
-            type: 'slack',
-            name: channelForm.name.trim(),
-            config: {
-              webhookUrl: channelForm.webhookUrl.trim()
-            },
-            onFailed: channelForm.onFailed,
-            onRecovered: channelForm.onRecovered,
-            onPassed: channelForm.onPassed,
-            enabled: channelForm.enabled
-          };
-
-      if (channelMode === 'edit' && editingChannel) {
-        await updateChannel(editingChannel.id, {
-          name: payload.name,
-          config: payload.config,
-          onFailed: payload.onFailed,
-          onRecovered: payload.onRecovered,
-          onPassed: payload.onPassed,
-          enabled: payload.enabled
-        });
-        message.success(t('alerts.updated'));
-      } else {
-        await createChannel(projectId!, payload);
-        message.success(t('alerts.created'));
-      }
-
-      setChannelModalOpen(false);
-      await load();
-    } catch {
-      message.error(t('alerts.saveError'));
-    } finally {
-      setChannelSaving(false);
-    }
-  };
-
-  const sendChannelDraftTest = async () => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    setChannelTestFeedback(null);
-
-    if (!channelForm.name.trim()) {
-      setChannelTestFeedback({ type: 'error', text: t('alerts.nameRequired') });
-      return;
-    }
-
-    if (channelType === 'telegram') {
-      if (!channelForm.botToken.trim() || !channelForm.chatId.trim()) {
-        setChannelTestFeedback({ type: 'error', text: t('alerts.telegramFieldsRequired') });
-        return;
-      }
-    } else if (!channelForm.webhookUrl.trim()) {
-      setChannelTestFeedback({ type: 'error', text: t('alerts.webhookRequired') });
-      return;
-    } else if (!channelForm.webhookUrl.trim().startsWith('https://hooks.slack.com/services/')) {
-      setChannelTestFeedback({ type: 'error', text: t('alerts.webhookInvalid') });
-      return;
-    }
-
-    setChannelTesting(true);
-    try {
-      await testChannelDraft(projectId!, {
-        type: channelType,
-        name: channelForm.name.trim(),
-        config:
-          channelType === 'telegram'
-            ? {
-                botToken: channelForm.botToken.trim(),
-                chatId: channelForm.chatId.trim()
-              }
-            : {
-                webhookUrl: channelForm.webhookUrl.trim()
-              }
-        });
-      setChannelTestFeedback({ type: 'success', text: t('alerts.testSent') });
-    } catch (error) {
-      const apiError = (error as { response?: { data?: { error?: string } } })?.response?.data?.error;
-      setChannelTestFeedback({
-        type: 'error',
-        text: typeof apiError === 'string' && apiError.trim().length > 0 ? apiError : t('alerts.testError')
-      });
-    } finally {
-      setChannelTesting(false);
-    }
-  };
-
-  const testExistingChannel = async (channel: NotificationChannel) => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    try {
-      await testChannel(channel.id);
-      message.success(t('alerts.testSent'));
-      await load();
-    } catch {
-      message.error(t('alerts.testError'));
-    }
-  };
-
-  const deleteExistingChannel = async (channelId: string) => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    await deleteChannel(channelId);
-    message.success(t('alerts.deleted'));
-    await load();
-  };
-
-  const toggleChannelEnabled = async (channel: NotificationChannel) => {
-    if (!canWriteProject) {
-      message.info(t('common.readOnly'));
-      return;
-    }
-    try {
-      await updateChannel(channel.id, { enabled: !channel.enabled });
-    message.success(channel.enabled ? t('alerts.paused') : t('alerts.activated'));
-      await load();
-    } catch {
-    message.error(t('alerts.statusError'));
-    }
-  };
-
-  const channelDraftReadyForTest = channelType === 'telegram'
-    ? Boolean(channelForm.name.trim() && channelForm.botToken.trim() && channelForm.chatId.trim())
-    : Boolean(
-        channelForm.name.trim() &&
-          channelForm.webhookUrl.trim() &&
-          channelForm.webhookUrl.trim().startsWith('https://hooks.slack.com/services/')
-      );
 
   const openScheduleCreate = () => {
     if (!canManageSchedules) {
@@ -1800,21 +1560,7 @@ export default function ProjectPage() {
         return canManageEnvironments ? (
           <Button type="primary" icon={<PlusOutlined />} onClick={openEnvironmentCreate}>{t('environments.new')}</Button>
         ) : null;
-      case 'alerts':
-        return (
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: [
-                { key: 'telegram', label: t('alerts.addTelegram') },
-                { key: 'slack', label: t('alerts.addSlack') }
-              ],
-              onClick: ({ key }) => openChannelCreate(key === 'slack' ? 'slack' : 'telegram')
-            }}
-          >
-            <Button type="primary" icon={<PlusOutlined />}>{t('alerts.addChannel')} <DownOutlined /></Button>
-          </Dropdown>
-        );
+      case 'alerts': return null;
       case 'members':
         return canManageMembers ? (
           <Button type="primary" icon={<PlusOutlined />} onClick={openMemberInvite}>{t('members.createAccess')}</Button>
@@ -2003,6 +1749,8 @@ export default function ProjectPage() {
               <Col xs={24} sm={12} lg={8}><StatCard title={t('project.avgDuration')} value={summary?.avgDurationMs != null ? formatDuration(summary.avgDurationMs) : '—'} description={!hasRunHistory ? t('project.notEvaluated') : summary?.failedChecks ? t('project.failingChecks', { count: summary.failedChecks }) : t('project.acrossRecentRuns')} /></Col>
             </Row>
           </Col>}
+
+          {activeTab==='overview' && projectId && <Col span={24}><MonitorPanel projectId={projectId} canWrite={canManageSchedules} owner={isOwner} checks={project?.tests??[]} suites={suites} environments={environments} channels={channels} compact/></Col>}
 
           {activeTab === 'overview' && (
             <Col span={24}>
@@ -2221,6 +1969,8 @@ export default function ProjectPage() {
             </Col>
           )}
 
+          {activeTab==='runs' && projectId && <Col span={24}><FailureIntelligence projectId={projectId} canWrite={canWriteProject} checks={project?.tests??[]} suites={suites} environments={environments} groupId={new URLSearchParams(location.search).get('failureGroup')??undefined}/></Col>}
+
           {activeTab === 'runs' && (
             <Col span={24}>
               <Card style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }} title={t('project.recentResults')}>
@@ -2229,6 +1979,7 @@ export default function ProjectPage() {
                     dataSource={latestChecks.filter((check) => check.lastRunAt)}
                     rowKey="id"
                     pagination={false}
+                    scroll={{x:true}}
                     columns={[
                       {
                         title: t('project.check'),
@@ -2284,6 +2035,8 @@ export default function ProjectPage() {
             </Col>
           )}
 
+          {activeTab==='schedules' && projectId && <Col span={24}><MonitorPanel projectId={projectId} canWrite={canManageSchedules} owner={isOwner} checks={project?.tests??[]} suites={suites} environments={environments} channels={channels}/></Col>}
+
           {activeTab === 'schedules' && (
             <Col span={24}>
               <Card
@@ -2293,7 +2046,7 @@ export default function ProjectPage() {
                   <Text type="secondary">{t('project.schedulesDescription')}</Text>
                 </Space>
 
-                {schedules.length === 0 ? (
+                {schedules.filter(s=>!s.monitorId).length === 0 ? (
                   <EmptyState
                     className="wt-empty-state--contained"
                     title={t('project.noSchedules')}
@@ -2301,10 +2054,11 @@ export default function ProjectPage() {
                   />
                 ) : (
                   <Table<Schedule>
-                    dataSource={schedules}
+                    dataSource={schedules.filter(s=>!s.monitorId)}
                     rowKey="id"
                     loading={loading}
                     pagination={false}
+                    scroll={{x:true}}
                     rowClassName={() => (canManageSchedules ? 'clickable-row' : '')}
                     onRow={(row) => (canManageSchedules ? { onClick: () => openScheduleEdit(row) } : {})}
                     columns={[
@@ -2567,148 +2321,7 @@ export default function ProjectPage() {
             </Col>
           )}
 
-          {activeTab === 'alerts' && (
-            <Col span={24}>
-              <Card
-                style={{ borderRadius: 20, boxShadow: '0 18px 40px rgba(15, 23, 42, 0.08)' }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', marginBottom: 16 }}>
-                  <Text type="secondary">{t('alerts.description')}</Text>
-                </div>
-
-                {channels.length === 0 ? (
-                  <EmptyState
-                    className="wt-empty-state--contained"
-                    title={t('alerts.emptyTitle')}
-                    description={t('alerts.emptyDescription')}
-                  />
-                ) : (
-                  <Table<NotificationChannel>
-                    dataSource={channels}
-                    rowKey="id"
-                    loading={loading}
-                    pagination={false}
-                    rowClassName={() => (canWriteProject ? 'clickable-row' : '')}
-                    onRow={(row) => (canWriteProject ? { onClick: () => openChannelEdit(row) } : {})}
-                    columns={[
-                      {
-                        title: t('alerts.alert'),
-                        dataIndex: 'name',
-                        render: (value: string, row) => (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 0, alignItems: 'flex-start' }}>
-                            {canWriteProject ? (
-                              <Button
-                                type="link"
-                                style={{
-                                  padding: 0,
-                                  height: 'auto',
-                                  lineHeight: '20px',
-                                  textAlign: 'left',
-                                  fontWeight: 600,
-                                  display: 'inline-flex',
-                                  alignItems: 'center'
-                                }}
-                                onClick={() => openChannelEdit(row)}
-                              >
-                                {value}
-                              </Button>
-                            ) : (
-                              <Text strong style={{ lineHeight: '20px' }}>
-                                {value}
-                              </Text>
-                            )}
-                          </div>
-                        )
-                      },
-                      {
-                        title: t('alerts.type'),
-                        dataIndex: 'type',
-                        render: (value: string) => <Tag color={value === 'telegram' ? 'blue' : 'gold'}>{value === 'telegram' ? 'Telegram' : 'Slack'}</Tag>
-                      },
-                      {
-                        title: t('alerts.rules'),
-                        render: (_: unknown, row) => (
-                          <Space wrap>
-                            {formatAlertRules(row, t).map((rule) => (
-                              <Tag key={rule} color="purple">
-                                {rule}
-                              </Tag>
-                            ))}
-                          </Space>
-                        )
-                      },
-                      {
-                        title: t('common.status'),
-                        render: (_: unknown, row) => (row.enabled ? <Tag color="green">{t('common.active')}</Tag> : <Tag color="default">{t('common.paused')}</Tag>)
-                      },
-                      {
-                        title: t('alerts.lastTest'),
-                        render: (_: unknown, row) =>
-                          row.lastTestAt ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-                              <Text>{formatRelativeTime(row.lastTestAt, t, locale)}</Text>
-                              <Text type="secondary" style={{ fontSize: 12 }}>
-                              {formatCompactDateTime(row.lastTestAt, locale)}
-                              </Text>
-                            </div>
-                        ) : (
-                          <Text type="secondary">{t('common.never')}</Text>
-                        )
-                      },
-                      {
-                        title: t('common.actions'),
-                        render: (_: unknown, row) => (
-                          <Space onClick={(event) => event.stopPropagation()} size={8}>
-                            {canWriteProject ? (
-                              <>
-                                <Button size="small" onClick={() => openChannelEdit(row)}>
-                                  {t('common.edit')}
-                                </Button>
-                                <Button size="small" onClick={() => void testExistingChannel(row)}>
-                                  {t('alerts.sendTest')}
-                                </Button>
-                                <Dropdown
-                                  trigger={['click']}
-                                  menu={{
-                                    items: [
-                                      { key: 'toggle', label: row.enabled ? t('common.pause') : t('common.activate') },
-                                      { key: 'delete', label: t('common.delete'), danger: true }
-                                    ],
-                                    onClick: ({ key, domEvent }) => {
-                                      domEvent.stopPropagation();
-                                      if (key === 'toggle') {
-                                        void toggleChannelEnabled(row);
-                                      }
-                                      if (key === 'delete') {
-                                        confirmModal.confirm({
-                                          title: t('alerts.deleteTitle'),
-                                          content: t('alerts.deleteDescription', { name: row.name }),
-                                          okText: t('common.delete'),
-                                          okButtonProps: { danger: true },
-                                          centered: true,
-                                          onOk: async () => {
-                                            await deleteExistingChannel(row.id);
-                                          }
-                                        });
-                                      }
-                                    }
-                                  }}
-                                >
-                                  <Button size="small" icon={<EllipsisOutlined />} />
-                                </Dropdown>
-                              </>
-                            ) : (
-                              <Text type="secondary">{t('common.readOnly')}</Text>
-                            )}
-                          </Space>
-                        )
-                      }
-                    ]}
-                  />
-                )}
-              </Card>
-            </Col>
-          )}
+          {activeTab==='alerts' && projectId && <Col span={24}><ChannelPanel projectId={projectId} channels={channels} owner={isOwner} onChanged={load}/><DeliveryHistory projectId={projectId} channels={channels}/><IssueConnectorPanel projectId={projectId} owner={isOwner}/></Col>}
 
           {(activeTab === 'settings' || activeTab === 'authentication') && (
             <Col span={24}>
@@ -3357,129 +2970,6 @@ export default function ProjectPage() {
               </div>
             </Space>
           </div>
-        </Space>
-      </Modal>
-
-      <Modal
-        title={
-          channelMode === 'edit'
-            ? t(channelType === 'telegram' ? 'alerts.editTelegram' : 'alerts.editSlack')
-            : t(channelType === 'telegram' ? 'alerts.addTelegram' : 'alerts.addSlack')
-        }
-        open={channelModalOpen}
-        onCancel={() => setChannelModalOpen(false)}
-        confirmLoading={channelSaving}
-        width={760}
-        centered
-        style={{ top: 24 }}
-        styles={{
-          body: { maxHeight: 'calc(100vh - 180px)', overflowY: 'auto' }
-        }}
-        footer={
-          <Space wrap style={{ width: '100%', justifyContent: 'flex-end' }}>
-            <Button onClick={() => setChannelModalOpen(false)}>{t('common.cancel')}</Button>
-            <Button onClick={() => void sendChannelDraftTest()} loading={channelTesting} disabled={!channelDraftReadyForTest || channelTesting}>
-              {t('alerts.sendTestNotification')}
-            </Button>
-            <Button type="primary" onClick={() => void saveChannel()} loading={channelSaving}>
-              {channelMode === 'edit' ? t('common.saveChanges') : t('alerts.create')}
-            </Button>
-          </Space>
-        }
-      >
-        <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <div>
-            <Text type="secondary">{t('alerts.name')}</Text>
-            <Input
-              value={channelForm.name}
-              onChange={(event) => setChannelForm((current) => ({ ...current, name: event.target.value }))}
-              placeholder={channelType === 'telegram' ? t('alerts.devPlaceholder') : t('alerts.productionPlaceholder')}
-              style={{ marginTop: 8 }}
-            />
-          </div>
-
-          {channelType === 'telegram' ? (
-            <Row gutter={16}>
-              <Col span={12}>
-                <div>
-                  <Text type="secondary">{t('alerts.botToken')}</Text>
-                  <Input.Password
-                    value={channelForm.botToken}
-                    onChange={(event) => setChannelForm((current) => ({ ...current, botToken: event.target.value }))}
-                    placeholder="123456789:AA..."
-                    autoComplete="new-password"
-                    style={{ marginTop: 8 }}
-                  />
-                </div>
-              </Col>
-              <Col span={12}>
-                <div>
-                  <Text type="secondary">{t('alerts.chatId')}</Text>
-                  <Input
-                    value={channelForm.chatId}
-                    onChange={(event) => setChannelForm((current) => ({ ...current, chatId: event.target.value }))}
-                    placeholder="-1001234567890"
-                    style={{ marginTop: 8 }}
-                  />
-                  <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>
-                    {t('alerts.telegramHelp')}
-                  </Text>
-                </div>
-              </Col>
-            </Row>
-          ) : (
-            <div>
-              <Text type="secondary">{t('alerts.webhookUrl')}</Text>
-              {channelMode === 'edit' ? (
-                <Input.Password
-                  value={channelForm.webhookUrl}
-                  onChange={(event) => setChannelForm((current) => ({ ...current, webhookUrl: event.target.value }))}
-                  placeholder={t('alerts.replaceWebhook')}
-                  autoComplete="new-password"
-                  style={{ marginTop: 8 }}
-                />
-              ) : (
-                <Input
-                  value={channelForm.webhookUrl}
-                  onChange={(event) => setChannelForm((current) => ({ ...current, webhookUrl: event.target.value }))}
-                  placeholder="https://hooks.slack.com/services/..."
-                  autoComplete="off"
-                  style={{ marginTop: 8 }}
-                />
-              )}
-              <Text type="secondary" style={{ display: 'block', marginTop: 8, fontSize: 12 }}>
-                {t('alerts.slackHelp')}
-              </Text>
-            </div>
-          )}
-
-          <div style={{ display: 'grid', gap: 12 }}>
-            <Text strong>{t('alerts.notificationRules')}</Text>
-            {channelRuleDescriptions(t).map((rule) => {
-              const key = rule.key;
-              return (
-                <div key={rule.key} style={{ display: 'grid', gap: 4 }}>
-                  <Checkbox
-                    checked={channelForm[key]}
-                    onChange={(event) => setChannelForm((current) => ({ ...current, [key]: event.target.checked }))}
-                  >
-                    {rule.label}
-                  </Checkbox>
-                  <Text type="secondary" style={{ fontSize: 12, marginLeft: 24 }}>
-                    {rule.helper}
-                  </Text>
-                </div>
-              );
-            })}
-          </div>
-
-          {channelTestFeedback ? (
-            <Alert
-              type={channelTestFeedback.type}
-              showIcon
-              message={channelTestFeedback.text}
-            />
-          ) : null}
         </Space>
       </Modal>
 

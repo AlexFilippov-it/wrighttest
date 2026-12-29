@@ -359,7 +359,7 @@ function ScopedWorkspace({ projectId, environmentId, projectName,management }: {
     if (!ready) return;
     const text = prompt.trim();
     if(management.manage(text)){setConsent(undefined);setLastError(undefined);return;}
-    if(workspaceWantsFailureDiagnosis(text)) {
+    if(workspaceWantsFailureDiagnosis(text) && /(?:locator|self.heal|repair|локатор|самовосстанов)/iu.test(text)) {
       // Only select the immediately preceding concrete failure in this dialogue.
       // If there is no such run, the protected panel asks for an explicit choice.
       const previousRun = [...tasks].reverse().find(task => task.runId && task.report?.functionalStatus !== 'NOT_RUN');
@@ -729,6 +729,7 @@ function GenericPlan({ operation, details, projectId }: { operation: GenericWork
       {operation.scheduleId && <Link to={'/schedules/' + encodeURIComponent(operation.scheduleId) + '/history'}>{t('aiWorkspace.openSchedule')}</Link>}
       {operation.runIds?.map((id, i) => <Link key={id} to={'/runs/' + encodeURIComponent(id)}>{t('aiWorkspace.openRun')} {i + 1}</Link>)}
     </Space>}
+    {kind==='CREATE_MONITOR'&&<div className="wt-workspace-exact-step"><Alert type="info" showIcon message={t('continuous.disabledDraftHint')}/><Typography.Text strong>{t('continuous.monitorTarget')}: {operation.targetKind==='suite'?t('continuous.suite'):t('project.check')}</Typography.Text><Typography.Paragraph>{t('continuous.everyMinutes',{count:operation.intervalMinutes??15})} · {operation.timezone}</Typography.Paragraph><Typography.Paragraph>{t('continuous.failureThreshold')}: {operation.failureThreshold} · {t('continuous.recoveryThreshold')}: {operation.recoveryThreshold}</Typography.Paragraph><Typography.Text>{t('continuous.destinations')}: {planRecords(after.destinations).map(d=>String(d.name??d.id)).join(', ')||'—'}</Typography.Text><PlanJson value={after}/></div>}
     <Descriptions column={1} size="small" items={[
       ...(operation.name || check.name || suite.name ? [{ key:'name',label:t('aiWorkspace.checkName'),children:String(operation.name ?? check.name ?? suite.name) }] : []),
       ...(operation.url ? [{key:'url',label:t('aiWorkspace.target'),children:<Typography.Text style={wrapText}>{operation.url}</Typography.Text>}] : []),
@@ -791,7 +792,11 @@ function GenericResult({ result, projectId, environmentId, singleRunSummary }: {
   const showRunMetrics = !singleRunSummary || runs.length !== 1;
   const projectBase = '/projects/' + encodeURIComponent(projectId);
   const security = projectBase + '/security?environmentId=' + encodeURIComponent(environmentId);
+  const observed=planRecord(result.observed), hypothesis=planRecord(result.hypothesis), lastPass=planRecord(observed.lastComparablePass);
   return <Space orientation="vertical" size={10} style={vertical}>
+    {['ANALYZE_FAILURE','FAILURE_TRENDS','DRAFT_ISSUE'].includes(String(result.kind))&&<SectionCard title={t('continuous.failureTitle')}><Alert showIcon type="info" message={t('continuous.observationsNotCause')}/><Typography.Text strong>{t('continuous.observedFacts')}</Typography.Text><PlanJson value={observed}/>{id(observed.runId)&&<Link to={'/runs/'+encodeURIComponent(id(observed.runId)!)}>{t('continuous.openRun')}</Link>}{id(lastPass.runId)&&<Link to={'/runs/'+encodeURIComponent(id(lastPass.runId)!)}>{t('continuous.lastComparablePass')}</Link>}{Object.keys(hypothesis).length>0&&<><Typography.Text strong>{t('continuous.hypothesis')}</Typography.Text><PlanJson value={hypothesis}/></>}{result.unknown!==undefined&&<><Typography.Text strong>{t('continuous.unknown')}</Typography.Text><PlanJson value={result.unknown}/></>}{result.nextSafeAction!==undefined&&<><Typography.Text strong>{t('continuous.nextSafeAction')}</Typography.Text><PlanJson value={result.nextSafeAction}/></>}{result.kind==='DRAFT_ISSUE'&&<><Alert type="warning" message={t('continuous.previewNoEgress')}/><PlanJson value={result.issueDraft}/></>}</SectionCard>}
+    {result.kind==='CREATE_MONITOR'&&<><Alert showIcon type="info" message={t('continuous.disabledDraftHint')}/><Link to={projectBase+'/schedules?monitorId='+encodeURIComponent(id(result.monitorId)??'')}>{t('continuous.allMonitors')}</Link></>}
+
     {result.kind === 'COMPARE_RUNS' && runs.length === 2 && <SectionCard title={t('aiWorkspace.operation.COMPARE_RUNS')}>
       <Row gutter={[12,12]}>{runs.map((run,index)=><Col key={index} xs={24} sm={12}><Space orientation="vertical" size={4} style={vertical}><Typography.Text strong>{t('aiWorkspace.comparedRun',{number:index+1})}</Typography.Text><StatusBadge status={String(run.status ?? '')} label={t(`suiteRun.status.${run.status}`,{defaultValue:str(run.status)})} /><Typography.Text>{typeof run.durationMs === 'number' ? t('aiWorkspace.durationMs',{ms:run.durationMs}) : '—'}</Typography.Text></Space></Col>)}</Row>
       {typeof runs[0].durationMs === 'number' && typeof runs[1].durationMs === 'number' && <Typography.Text type="secondary">{t('aiWorkspace.durationDifference',{ms:runs[1].durationMs-runs[0].durationMs})}</Typography.Text>}

@@ -19,3 +19,5 @@ Add **Compare screenshot** to a Browser-only Check after navigation and business
 - Access to picture evidence is session/project/environment scoped and revalidated, including scope and verified file identity. No raw image export to AI, CI or MCP. Restricted and unavailable evidence is explicit; do not promise comparison in an isolated/private session. See the [capability matrix](visual-quality.md).
 
 Reference: [Playwright visual comparisons](https://playwright.dev/docs/test-snapshots), [screenshots](https://playwright.dev/docs/screenshots), [pixelmatch](https://github.com/mapbox/pixelmatch).
+
+For the independently approved narrow **v0.9 automated visual** path, use a newly generated compatible, explicitly reviewed ordinary reference on the same pinned renderer and existing isolated permission; no protected image export or automatic baseline promotion. See [Continuous Quality matrix](continuous-quality.md#automated-visual-reference).

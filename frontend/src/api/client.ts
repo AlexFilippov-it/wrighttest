@@ -388,11 +388,13 @@ export const createChannel = (
   data: {
     type: NotificationChannelType;
     name: string;
-    config: Record<string, string>;
+    config: Record<string, unknown>;
     onFailed: boolean;
     onRecovered?: boolean;
     onPassed: boolean;
     enabled?: boolean;
+    confirmEgress?: boolean;
+    revision?: number;
   }
 ) => api.post<NotificationChannel>(`/projects/${projectId}/channels`, data).then((r) => r.data);
 
@@ -400,19 +402,21 @@ export const updateChannel = (
   id: string,
   data: Partial<{
     name: string;
-    config: Record<string, string>;
+    config: Record<string, unknown>;
     onFailed: boolean;
     onRecovered: boolean;
     onPassed: boolean;
     enabled: boolean;
+    confirmEgress: boolean;
+    expectedRevision: number;
   }>
 ) => api.patch<NotificationChannel>(`/channels/${id}`, data).then((r) => r.data);
 
 export const deleteChannel = (id: string) =>
   api.delete(`/channels/${id}`);
 
-export const testChannel = (id: string) =>
-  api.post<{ ok: boolean }>(`/channels/${id}/test`).then((r) => r.data);
+export const testChannel = (id: string, confirm?: boolean) =>
+  api.post<{ ok: boolean; status?: string; deliveryId?: string }>(`/channels/${id}/test`,{...(confirm?{confirm:true}:{})}).then((r) => r.data);
 
 export const testChannelDraft = (
   projectId: string,
@@ -610,3 +614,32 @@ export const revokeProjectDialogue = (projectId:string) => api.patch(projectDial
 export const confirmProjectDialogue = (projectId:string,turnId:string,draftVersion:string) => api.post<ProjectDialogueTurn>(projectDialoguePath(projectId)+'/'+encodeURIComponent(turnId)+'/confirm',{draftVersion,confirmed:true}).then(r=>r.data);
 
 export const bindProjectDialogueCheck = (projectId:string,checkId:string,environmentId:string) => api.post<{checkId:string;bound:boolean}>(projectDialoguePath(projectId)+'/bind-check',{checkId,environmentId,confirmed:true}).then(r=>r.data);
+
+// v0.9 continuous quality project-scoped native endpoints.
+import type { FailureFilters, FailureGroup, FailureDetail, FailureRunInfo, FailureState, MonitorDraft, MonitorView, MonitorDetail, MonitorPreview, Delivery, IssueConnector, IssuePreview, IssueLink, IssueSubject, IssueProvider } from '../utils/continuous-quality';
+const qualityProject=(projectId:string)=>`/projects/${encodeURIComponent(projectId)}`;
+const failurePath=(projectId:string)=>`${qualityProject(projectId)}/failure-intelligence`;
+export const getFailureGroups=(projectId:string,params:FailureFilters)=>api.get<{groups:FailureGroup[];nextCursor:string|null;unknownHistoricalRuns:number}>(`${failurePath(projectId)}/groups`,{params}).then(r=>r.data);
+export const getFailureGroup=(projectId:string,id:string)=>api.get<FailureDetail>(`${failurePath(projectId)}/groups/${encodeURIComponent(id)}`).then(r=>r.data);
+export const updateFailureState=(projectId:string,id:string,input:{state:FailureState;reason:string;expectedRevision:number})=>api.patch(`${failurePath(projectId)}/groups/${encodeURIComponent(id)}/state`,input).then(r=>r.data);
+export const getFailureRunInfo=(projectId:string,runId:string)=>api.get<FailureRunInfo>(`${failurePath(projectId)}/runs/${encodeURIComponent(runId)}`).then(r=>r.data);
+const monitorPath=(projectId:string,id?:string)=>`${qualityProject(projectId)}/monitors${id?'/'+encodeURIComponent(id):''}`;
+export const getMonitors=(projectId:string)=>api.get<{items:MonitorView[]}>(monitorPath(projectId)).then(r=>r.data.items);
+export const createMonitor=(projectId:string,payload:MonitorDraft)=>api.post<MonitorView>(monitorPath(projectId),payload).then(r=>r.data);
+export const editMonitor=(projectId:string,id:string,payload:MonitorDraft)=>api.patch<MonitorView>(monitorPath(projectId,id),payload).then(r=>r.data);
+export const getMonitor=(projectId:string,id:string)=>api.get<MonitorDetail>(monitorPath(projectId,id)).then(r=>r.data);
+export const previewMonitor=(projectId:string,id:string)=>api.get<MonitorPreview>(`${monitorPath(projectId,id)}/preview`).then(r=>r.data);
+export const activateMonitor=(projectId:string,id:string,version:string)=>api.post(`${monitorPath(projectId,id)}/activate`,{version,confirmed:true}).then(r=>r.data);
+export const pauseMonitor=(projectId:string,id:string)=>api.post(`${monitorPath(projectId,id)}/pause`,{}).then(r=>r.data);
+export const maintainMonitor=(projectId:string,id:string,until:string|null)=>api.post(`${monitorPath(projectId,id)}/maintenance`,{until}).then(r=>r.data);
+export const getDeliveries=(projectId:string,params:{limit:number;cursor?:string})=>api.get<{items:Delivery[];nextCursor:string|null}>(`${qualityProject(projectId)}/deliveries`,{params}).then(r=>r.data);
+const issueConnectorPath=(projectId:string,id?:string)=>`${qualityProject(projectId)}/issue-connectors${id?'/'+encodeURIComponent(id):''}`;
+export const getIssueConnectors=(projectId:string)=>api.get<IssueConnector[]>(issueConnectorPath(projectId)).then(r=>r.data);
+export const createIssueConnector=(projectId:string,input:{name:string;provider:IssueProvider;config:Record<string,unknown>;confirmEgress:true})=>api.post<IssueConnector>(issueConnectorPath(projectId),input).then(r=>r.data);
+export const updateIssueConnector=(projectId:string,id:string,input:Record<string,unknown>)=>api.patch<IssueConnector>(issueConnectorPath(projectId,id),input).then(r=>r.data);
+export const deleteIssueConnector=(projectId:string,id:string)=>api.delete(issueConnectorPath(projectId,id));
+const issuesPath=(projectId:string)=>`${qualityProject(projectId)}/issues`;
+export const getIssues=(projectId:string,subjectType:IssueSubject,subjectId:string)=>api.get<IssueLink[]>(issuesPath(projectId),{params:{subjectType,subjectId}}).then(r=>r.data);
+export const previewIssue=(projectId:string,input:{connectorId:string;subjectType:IssueSubject;subjectId:string;title?:string;description?:string})=>api.post<IssuePreview>(`${issuesPath(projectId)}/preview`,input).then(r=>r.data);
+export const createIssue=(projectId:string,previewId:string,digest:string)=>api.post<IssueLink>(`${issuesPath(projectId)}/create`,{previewId,digest,confirm:true}).then(r=>r.data);
+export const linkIssue=(projectId:string,input:{connectorId:string;subjectType:IssueSubject;subjectId:string;externalId:string})=>api.post<IssueLink>(`${issuesPath(projectId)}/link`,{...input,confirm:true}).then(r=>r.data);

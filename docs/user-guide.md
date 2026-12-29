@@ -4,6 +4,10 @@
 
 Create a project, open **Checks**, then **New Check**. Set a start URL and add steps such as Navigate, Fill, Click and assertions. Use **Start recording** to record interactions in the headed browser. Save and run the Check; inspect each step in Run Results.
 
+## Continuous Quality (v0.9.0 candidate)
+
+Use the existing project Run and Schedule workflow to investigate compatible failures and approve read-only monitoring. Review [failure groups](failure-intelligence.md), [synthetic observations/coverage](synthetic-monitoring.md), [delivery/issue workflow](quality-integrations.md) and [runner capabilities](continuous-quality.md).
+
 ## Browser quality steps (v0.8.0 candidate)
 
 Choose an eligible Environment, then add a native Compare screenshot, Accessibility audit, Upload file or Download and assert step. Review [runner capabilities](visual-quality.md), [baseline approval](visual-regression.md), [accessibility verdicts](accessibility-testing.md) and [synthetic file workflow](browser-file-testing.md). Baseline approval and mutation authorization are independent; unsupported and missing evidence never imply success.

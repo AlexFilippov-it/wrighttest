@@ -28,13 +28,14 @@ import { resolveLocator } from '../utils/locator';
 import {parseSmartLocator, isSmartLocator, smartLocatorTargetSafe } from '../utils/smart-locator';
 import { isSecretVariableName, VariableContext, VariableEngineError } from '../utils/variable-context';
 import { completeSuiteChild, expireSuiteHandoffs, recoverSuiteRuns } from '../services/suite-runner';
+import {captureFailureIntelligence,recordFailureIntelligence} from '../services/failure-intelligence';
 import { notifyRunResult } from '../services/notifier';
 import {
   hasArtifactSensitiveStep, hasCredentialBrowserStep, sanitizeRunDiagnostic, type RunVariableSnapshot
 } from '../utils/run-output-privacy';
 import { sealOrdinaryArtifact } from '../services/artifact-provenance';
 import { RunResultSecretRedactor } from '../utils/run-result-secret-redaction';
-import { getBrowserName, launchChromium } from '../utils/browser';
+import { getBrowserName, launchChromium,chromium } from '../utils/browser';
 import {launchIsolatedBrowser} from '../services/isolated-browser-runtime';
 import {scopeBrowserAuthentication,blockedOptionalBrowserAsset,skipSemanticHeavyAsset,blockedKnownOptionalTelemetry} from '../services/isolated-browser-guard-policy';
 import { hasAssertionSteps, validateStepRequirements } from '../utils/step-validation';
@@ -295,6 +296,8 @@ async function runTest(job: Job<TestJobData>) {
   const hasQualitySteps=steps.some(s=>['compareScreenshot','accessibilityAudit','uploadFile','downloadAssert'].includes(s.action));
   const hasFileSteps=steps.some(s=>['uploadFile','downloadAssert'].includes(s.action));
   const visualPending:VisualPendingEvidence[]=[];
+  const hasVisualSteps=steps.some(s=>s.action==='compareScreenshot');
+  let visualRendererFingerprint:string|undefined;
   let downloadsPath:string|undefined;
   let qualityScopeRevision:number|undefined;
   let qualityRequestBudget=0,qualityRequests=0,qualityTimeout=0,qualityBlocked=false;
@@ -471,10 +474,15 @@ async function runTest(job: Job<TestJobData>) {
       // Only pre-existing literal-loopback harness and ordinary Checks can
       // launch here; an isolated launch failure never reaches this branch.
       console.log('[Worker] Using '+getBrowserName()+' for test run '+testRunId);
-      browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:downloadsPath?{downloadsPath}:{});
+      if(hasVisualSteps&&!generic&&process.platform==='linux'&&process.env.PLAYWRIGHT_BROWSERS_PATH==='/ms-playwright'){
+        // Automation-ready ordinary references use the exact bundled full renderer, no fallback.
+        visualRendererFingerprint=await (require('../services/visual-renderer.cjs') as {visualRendererFingerprint:()=>Promise<string>}).visualRendererFingerprint();
+        browser=await chromium.launch({headless:true,channel:'chromium'});
+      }else browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:downloadsPath?{downloadsPath}:{});
     }
     context = await browser.newContext({
       ...deviceConfig,
+      ...(hasVisualSteps&&(visualRendererFingerprint||executionOwnedRun&&isolatedRuntime)?{locale:'en-US',timezoneId:'UTC'}:{}),
       ...(shop||generic||hasQualitySteps?{serviceWorkers:'block' as const}:{}),
       ...(hasFileSteps?{acceptDownloads:true}:{}),
       ...(storageState ? { storageState } : {})
@@ -597,6 +605,7 @@ async function runTest(job: Job<TestJobData>) {
       if(origins.primary.size)browserObservations=createBrowserObservationCollector(context,origins,()=>currentStep,Boolean(isolatedRuntime));
     }
     const page = await context.newPage();
+    if(!isAuthRefresh)await captureFailureIntelligence(testRunId,{runtime:isolatedRuntime?'ISOLATED':generic?'LEGACY_LOOPBACK':'ORDINARY',browserVersion:browser.version(),viewport:page.viewportSize(),dpr:'deviceScaleFactor' in deviceConfig&&typeof deviceConfig.deviceScaleFactor==='number'?deviceConfig.deviceScaleFactor:1,savedAuthentication:usesSavedAuthentication}).catch(()=>undefined);
     if(filePolicy&&downloadsPath){
       fileAbort=new AbortController();
       fileCancelPoll=setInterval(()=>{void prisma.testRun.findUnique({where:{id:testRunId},select:{status:true,suiteRun:{select:{status:true}}}}).then(row=>{if(!row||row.status!=='RUNNING'||row.suiteRun?.status==='CANCELLED')fileAbort?.abort();}).catch(()=>fileAbort?.abort());},500);fileCancelPoll.unref();
@@ -807,7 +816,9 @@ async function runTest(job: Job<TestJobData>) {
             break;
           case 'compareScreenshot': {
             if(!runSnapshot.environmentId)throw new Error('QUALITY_SCOPE_REQUIRED');
-            const receipt=await executeVisualStep({page,step,scope:{projectId:test.projectId,environmentId:runSnapshot.environmentId,checkId:test.id,runId:testRunId,stepIndex:index},steps,eligible:(!omitArtifactsForSecrets||hasFileSteps&&steps.every(s=>s.action!=='uploadFile'&&(s.action==='downloadAssert'||!hasArtifactSensitiveStep(s)))&&!resultSecrets.hasSensitiveValues&&!variableContext.getMetadata().some(v=>v.secret))&&!usesSavedAuthentication&&!generic&&!executionOwnedRun&&!workspaceOwnedRun&&!isAuthRefresh,browserVersion:browser.version(),device:test.device??null});
+            const boundVisual=executionOwnedRun&&isolatedRuntime?.compareVisual?(await freshGeneric()).visualReferences?.find(r=>r.stepInstanceId===step.stepInstanceId):undefined;
+            const protectedComparison=boundVisual&&isolatedRuntime?.compareVisual?{reference:boundVisual,compare:isolatedRuntime.compareVisual,fresh:freshGeneric}:undefined;
+            const receipt=await executeVisualStep({page,step,scope:{projectId:test.projectId,environmentId:runSnapshot.environmentId,checkId:test.id,runId:testRunId,stepIndex:index},steps,eligible:(!omitArtifactsForSecrets||hasFileSteps&&steps.every(s=>s.action!=='uploadFile'&&(s.action==='downloadAssert'||!hasArtifactSensitiveStep(s)))&&!resultSecrets.hasSensitiveValues&&!variableContext.getMetadata().some(v=>v.secret))&&!usesSavedAuthentication&&!generic&&!executionOwnedRun&&!workspaceOwnedRun&&!isAuthRefresh,browserVersion:browser.version(),device:test.device??null,rendererFingerprint:visualRendererFingerprint,protectedComparison});
             visualSummary=receipt.result;if(receipt.pending)visualPending.push(receipt.pending);
             if(receipt.result.status!=='PASS')throw new VisualStepError(receipt.result);
             break;
@@ -1130,9 +1141,11 @@ async function runTest(job: Job<TestJobData>) {
       traceUnavailableReason
     } as const;
   await completeSuiteChild(testRunId, completionData.status, resultSecrets.handoffEntries(runtimeEntries), completionData);
+  if(!isAuthRefresh)await recordFailureIntelligence(testRunId).catch(()=>undefined);
 
   const finalRun = await prisma.testRun.findUnique({ where: { id: testRunId } });
-  if (finalRun && !isAuthRefresh) {
+  const monitorRun=finalRun?.scheduleId?await prisma.qualityMonitor.findUnique({where:{scheduleId:finalRun.scheduleId},select:{id:true}}):null;
+  if (finalRun && !isAuthRefresh && !monitorRun) {
     await notifyRunResult(finalRun).catch(() => {
       console.error('[Worker] Notification failed.');
     });

@@ -4,7 +4,7 @@ The v0.8.0 local candidate adds native Browser quality steps: [Compare screensho
 
 ## Runner capability matrix
 
-This describes the deliberately bounded implementation, not a claim that final acceptance passed. See the [release notes](release/v0.8.0/release-notes.md).
+This table describes the historical v0.8.0 implementation; for the new narrow automated visual path see [Continuous Quality v0.9](continuous-quality.md). See the [release notes](release/v0.8.0/release-notes.md).
 
 | Action | Ordinary direct human Browser | Isolated/private Browser | Native scoped CLI / CI / recurring |
 |---|---|---|---|

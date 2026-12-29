@@ -129,6 +129,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
         suite: { select: { id: true, name: true, projectId: true, testIds: true } },
         test: { select: { id: true, name: true, projectId: true, device: true, steps: true } },
         environment: { select: { id: true, name: true, projectId: true } },
+        qualityMonitor: {select:{id:true}},
         runs: {
           orderBy: { startedAt: 'desc' },
           take: 1,
@@ -159,6 +160,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
         environment: environment ? { id: environment.id, name: environment.name } : null,
         enabled: schedule.enabled,
         workspaceControlled:isControlledGenericSchedule(schedule)||isRecurringSchedule(schedule),
+        monitorId:schedule.qualityMonitor?.id??null,
         lastRunAt: lastRun?.startedAt ?? schedule.lastRunAt,
         lastRunStatus: lastRun?.status ?? null,
         nextRunAt: schedule.enabled
@@ -377,6 +379,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       await requireProjectRole(current.projectId, userId, ['OWNER', 'EDITOR']);
       if(isControlledGenericSchedule(current)&&(!isVerifiedHumanSession(req)||isApiTokenRequest(req)))return reply.status(403).send({code:'FORBIDDEN'});
 
+      if(await prisma.qualityMonitor.findUnique({where:{scheduleId:current.id},select:{id:true}}))return reply.status(409).send({code:'MONITOR_MANAGED'});
       if(isRecurringSchedule(current)){if(!isVerifiedHumanSession(req)||isApiTokenRequest(req))return reply.status(403).send({code:'FORBIDDEN'});await pauseRecurring(current.id,userId);}
       schedulerService.unregister(req.params.id);
       await prisma.schedule.delete({ where: { id: req.params.id } });

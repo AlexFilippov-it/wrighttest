@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import AppHeader from '../components/AppHeader';
+import FailureIntelligence from '../components/continuous/FailureIntelligence';
 import AppFooter from '../components/AppFooter';
 import RunStatusBadge from '../components/RunStatusBadge';
 import UserMenu from '../components/UserMenu';
@@ -237,6 +238,7 @@ export default function RunsPage() {
           />
         ) : null}
 
+        <FailureIntelligence projectId={projectId}/>
         <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
           <Col xs={24} sm={12} lg={8} xxl={4}><StatCard title={t('runs.totalRuns')} value={summary?.total ?? 0} description={filterSummary} loading={loading} /></Col>
           <Col xs={24} sm={12} lg={8} xxl={4}><StatCard title={t('common.passed')} value={summary?.passed ?? 0} description={summary?.total ? t('common.ofSelectedRuns', { percent: Math.round((summary.passed / summary.total) * 100) }) : t('common.noData')} loading={loading} /></Col>

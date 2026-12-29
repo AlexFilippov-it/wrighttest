@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import AppHeader from '../components/AppHeader';
+import FailureIntelligence from '../components/continuous/FailureIntelligence';
 import AppFooter from '../components/AppFooter';
 import UserMenu from '../components/UserMenu';
 import RunStatusBadge from '../components/RunStatusBadge';
@@ -155,6 +156,7 @@ export default function DashboardPage() {
           </Space>
         </div>
 
+        {projectId&&<FailureIntelligence projectId={projectId} compact/>}
         {loading || !data ? (
           <Card style={{ borderRadius: 20 }}>
             <Text type="secondary">{t('dashboard.loading')}</Text>
@@ -255,8 +257,8 @@ export default function DashboardPage() {
                           title: t('common.status'),
                           dataIndex: 'status',
                           render: (value: DashboardIssue['status']) => {
-                            const color = value === 'Flaky' ? 'gold' : 'red';
-                            return <Tag color={color}>{value === 'Flaky' ? t('common.flaky') : t('common.failed')}</Tag>;
+                            const color = value === 'Flaky' || value === 'Potentially flaky' ? 'gold' : 'red';
+                            return <Tag color={color}>{value === 'Flaky' || value === 'Potentially flaky' ? t('common.flaky') : t('common.failed')}</Tag>;
                           }
                         },
                         {

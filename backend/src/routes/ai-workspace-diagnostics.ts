@@ -1,3 +1,4 @@
+import {failureIntelligenceForRun} from '../services/failure-intelligence';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { Prisma } from '@prisma/client';
@@ -71,10 +72,14 @@ async function contextFor(tx:Tx,req:Req,userId:string,role:string,sessionId?:str
  const changedSinceRun=!sameCheckSnapshot(check,source)||check.updatedAt>source.startedAt,
  eligible=role!=='VIEWER'&&latest?.id===source.id&&!auth?.enabled&&repairEligible(check,source,previous,scopeRevision,step,liveIsolation?.revision??null);
  const environmentEvidence={bound:check.environmentId===ns.environmentId,scopeCurrent:scopeRevision!==null,previousDefinitionSame:!!previous&&sameCheckSnapshot(check,previous),previousInputsSame:!!previous&&sameSafeInputs(source,previous)};
- const modelContext=buildModelDiagnosticContext(step,!!previous,changedSinceRun,history.length,eligible,environmentEvidence);
+ const intelligence=await failureIntelligenceForRun(ns.projectId,ns.environmentId,source.id,userId,tx);
+ // The exact occurrence and last comparable PASS are independent of the
+ // legacy latest-PASS self-healing gate. No raw application text enters AI.
+ const observedIntelligence={comparison:intelligence.comparison,occurrence:intelligence.occurrence,lastComparablePass:intelligence.lastComparablePass,flake:intelligence.flake,group:intelligence.group?{id:intelligence.group.id,code:intelligence.group.code,category:intelligence.group.category,confidence:intelligence.group.confidence,state:intelligence.group.state,count:intelligence.group.count,episode:intelligence.group.episode}:null};
+ const modelContext={...buildModelDiagnosticContext(step,!!previous,changedSinceRun,history.length,eligible,environmentEvidence),failureIntelligence:observedIntelligence};
  const facts={runId:source.id,checkId:check.id,checkName:check.name,status:source.status,startedAt:source.startedAt,
   failedStep:step?{...step,healing:undefined,...(step.healing?{evidenceSource:'LIVE_ISOLATED_V2',observedAt:new Date(step.healing.observedAt).toISOString()}:{}),locator:role==='VIEWER'?null:step.locator,candidates:eligible?step.candidates:[]}:null,
-  previousSuccess:previous?{runId:previous.id,startedAt:previous.startedAt}:null,changedSinceRun,canRepair:eligible,dataCaseIndex:source.dataCaseIndex,
+  previousSuccess:previous?{runId:previous.id,startedAt:previous.startedAt}:null,previousComparableSuccess:intelligence.lastComparablePass,failureIntelligence:observedIntelligence,changedSinceRun,canRepair:eligible,dataCaseIndex:source.dataCaseIndex,
   history:role==='VIEWER'?[]:history.map(r=>({...repairView(r),canMutate:r.actorId===userId})),checkUpdatedAt:check.updatedAt,environmentEvidence,limits:[...modelContext.limits,'Locator repair requires a previously passing identical Check, a unique current candidate, current scope and explicit confirmation. Rollback restores only the locator and requires an unchanged version.']};
  const contextVersion=diagnosticsDigest({userId,ns,role,sessionId:sessionId??null,runId,checkVersion:checkRevision(check),provider:provider?{id:provider.id,revision:provider.revision}:null,scopeRevision,isolationRevision:liveIsolation?.revision??null,evidenceDigest,modelContext,facts});
  return {contextVersion,facts,provider,modelContext,source,previous,check,scopeRevision,eligible,evidenceDigest,observationAt:step?.healing?.observedAt??null};

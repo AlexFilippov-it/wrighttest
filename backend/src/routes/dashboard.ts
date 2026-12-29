@@ -1,3 +1,4 @@
+import {projectPotentialFlakes} from '../services/failure-intelligence';
 import { FastifyInstance } from 'fastify';
 import { Prisma, type RunStatus } from '@prisma/client';
 import prisma from '../prisma';
@@ -161,13 +162,15 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       groupedByTest.set(run.testId, list);
     }
 
+    const comparableFlakes=await projectPotentialFlakes(projectIds);
+    const flakyIds=new Set(comparableFlakes.map(f=>f.checkId));
     const activeIssues = Array.from(groupedByTest.values())
       .map((list) => {
         const latest = list[0];
         const passedCount = list.filter((run) => run.status === 'PASSED').length;
         const failedCount = list.filter((run) => run.status === 'FAILED').length;
         const latestFailed = list.find((run) => run.status === 'FAILED') ?? null;
-        const flaky = passedCount > 0 && failedCount > 0;
+        const flaky = flakyIds.has(latest.testId);
         const failingRepeatedly = latest.status === 'FAILED' && failedCount >= 2;
 
         if (!flaky && latest.status !== 'FAILED') {
@@ -179,7 +182,7 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
           checkName: latest.test.name,
           projectId: latest.test.project.id,
           projectName: latest.test.project.name,
-          status: failingRepeatedly ? 'Failing repeatedly' : flaky ? 'Flaky' : 'Failed',
+          status: failingRepeatedly ? 'Failing repeatedly' : flaky ? 'Potentially flaky' : 'Failed',
           latestRunId: latest.id,
           latestRunAt: latest.startedAt,
           latestFailedRunId: latestFailed?.id ?? latest.id,
@@ -225,46 +228,8 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
       environmentId: run.environmentId
     }));
 
-    const flakyChecks = Array.from(groupedByTest.values())
-      .map((list) => {
-        const passedCount = list.filter((run) => run.status === 'PASSED').length;
-        const failedCount = list.filter((run) => run.status === 'FAILED').length;
-        if (!(passedCount > 0 && failedCount > 0)) return null;
-
-        const latest = list[0];
-        const latestFailed = list.find((run) => run.status === 'FAILED') ?? null;
-
-        return {
-          testId: latest.testId,
-          checkName: latest.test.name,
-          projectId: latest.test.project.id,
-          projectName: latest.test.project.name,
-          totalRuns: list.length,
-          passed: passedCount,
-          failed: failedCount,
-          passRate: list.length ? Math.round((passedCount / list.length) * 100) : 0,
-          lastFailure: latestFailed?.startedAt ?? latest.startedAt,
-          latestFailedRunId: latestFailed?.id ?? latest.id,
-          errorSummary: summarizeError(latestFailed?.error),
-          latestRunId: latest.id
-        };
-      })
-      .filter(Boolean)
-      .sort((a, b) => b!.totalRuns - a!.totalRuns)
-      .slice(0, 10) as Array<{
-      testId: string;
-      checkName: string;
-      projectId: string;
-      projectName: string;
-      totalRuns: number;
-      passed: number;
-      failed: number;
-      passRate: number;
-      lastFailure: Date | null;
-      latestFailedRunId: string;
-      errorSummary: string | null;
-      latestRunId: string;
-    }>;
+    const flakyCheckRows=await prisma.test.findMany({where:{id:{in:[...flakyIds]},projectId:{in:projectIds}},select:{id:true,name:true,project:{select:{id:true,name:true}}}});
+    const flakyChecks=comparableFlakes.flatMap(f=>{const check=flakyCheckRows.find(t=>t.id===f.checkId);return check?[{testId:f.checkId,checkName:check.name,projectId:f.projectId,projectName:check.project.name,environmentId:f.environmentId,totalRuns:f.total,passed:f.passed,failed:f.failed,passRate:Math.round(f.passed/f.total*100),lastFailure:f.lastFailure,latestFailedRunId:f.latestFailedRunId,errorSummary:null,latestRunId:f.latestRunId,switches:f.switches}]:[];}).slice(0,10);
 
     return {
       summary: {
@@ -392,50 +357,9 @@ export async function dashboardRoutes(fastify: FastifyInstance) {
   }>('/dashboard/flaky', async (req) => {
     const { userId } = getAuthUser(req);
     const accessibleProjectIds = await getAccessibleProjectIds(userId);
-    const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
-    const runs = await prisma.testRun.findMany({
-      where: {
-        startedAt: { gte: since },
-        test: {
-          projectId: {
-            in: req.query.projectId
-              ? accessibleProjectIds.filter((id) => id === req.query.projectId)
-              : accessibleProjectIds
-          }
-        }
-      },
-      select: {
-        testId: true,
-        status: true
-      }
-    });
-
-    const grouped = runs.reduce<Record<string, { passed: number; failed: number; totalRuns: number }>>((acc, run) => {
-      if (!acc[run.testId]) acc[run.testId] = { passed: 0, failed: 0, totalRuns: 0 };
-      acc[run.testId].totalRuns += 1;
-      if (run.status === 'PASSED') acc[run.testId].passed += 1;
-      if (run.status === 'FAILED') acc[run.testId].failed += 1;
-      return acc;
-    }, {});
-
-    const tests = await prisma.test.findMany({
-      where: { id: { in: Object.keys(grouped) } },
-      select: { id: true, name: true }
-    });
-
-    const testMap = Object.fromEntries(tests.map((test) => [test.id, test.name]));
-
-    return Object.entries(grouped)
-      .filter(([, counts]) => counts.passed > 0 && counts.failed > 0)
-      .map(([testId, counts]) => ({
-        testId,
-        testName: testMap[testId] ?? 'Unknown',
-        totalRuns: counts.totalRuns,
-        passed: counts.passed,
-        failed: counts.failed
-      }))
-      .sort((a, b) => b.totalRuns - a.totalRuns)
-      .slice(0, 10);
+    const projectIds=req.query.projectId?accessibleProjectIds.filter(id=>id===req.query.projectId):accessibleProjectIds;
+    const facts=await projectPotentialFlakes(projectIds);
+    const tests=await prisma.test.findMany({where:{id:{in:facts.map(f=>f.checkId)},projectId:{in:projectIds}},select:{id:true,name:true}});
+    return facts.flatMap(f=>{const check=tests.find(t=>t.id===f.checkId);return check?[{testId:f.checkId,testName:check.name,environmentId:f.environmentId,totalRuns:f.total,passed:f.passed,failed:f.failed,switches:f.switches}]:[];}).slice(0,10);
   });
 }

@@ -22,6 +22,7 @@ import { sharedBlockRoutes } from '../src/routes/shared-blocks';
 import { suiteRoutes } from '../src/routes/suites';
 import { testRoutes } from '../src/routes/tests';
 import { webhookRoutes } from '../src/routes/webhooks';
+import {markHumanSession} from '../src/utils/human-session';
 
 type Principal = { id: string; email: string };
 const sampleUrl = 'https://example.test';
@@ -75,6 +76,7 @@ async function fixture(t: TestContext) {
       userId: user.id, email: user.email,
       ...(request.headers['x-stage0-test-credential'] === 'apiToken' ? { authMethod: 'apiToken' } : {})
     };
+    if(request.headers['x-stage0-test-credential']!=='apiToken')markHumanSession(request);
   });
   const recordId = 'synthetic-recording-id';
   let recordingActive = true;
@@ -296,17 +298,18 @@ test('privileged API routes honor current roles and bound synthetic project reso
   assert.equal((await as(editor, 'GET', '/runs/' + run.id)).statusCode, 403);
 });
 
-test('testing a stored notification channel requires an Owner or Editor of that project before dispatch', async (t) => {
+test('testing a stored notification channel requires a verified project Owner and explicit approved destination before dispatch', async (t) => {
   const { as, owner, editor, viewer, outsider, projectA } = await fixture(t);
   // Unsupported fixture type guarantees no notification can be sent, even on the pre-fix route.
   const channel = await prisma.notificationChannel.create({
     data: { name: 'No-network fixture', type: 'stage0-fixture', config: {}, projectId: projectA.id }
   });
   const url = '/channels/' + channel.id + '/test';
-  assert.equal((await as(outsider, 'POST', url)).statusCode, 403);
-  assert.equal((await as(viewer, 'POST', url)).statusCode, 403);
-  assert.equal((await as(editor, 'POST', url)).statusCode, 400);
-  assert.equal((await as(owner, 'POST', url)).statusCode, 400);
+  assert.equal((await as(outsider, 'POST', url, {confirm:true})).statusCode, 403);
+  assert.equal((await as(viewer, 'POST', url, {confirm:true})).statusCode, 403);
+  assert.equal((await as(editor, 'POST', url, {confirm:true})).statusCode, 403);
+  assert.equal((await as(owner, 'POST', url)).statusCode, 409);
+  assert.equal((await as(owner, 'POST', url, {confirm:true})).statusCode, 409);
   assert.equal((await prisma.notificationChannel.findUniqueOrThrow({ where: { id: channel.id } })).lastTestAt, null);
 });
 
@@ -431,13 +434,15 @@ test('API-token environment and notification metadata never echoes stored creden
     assert.equal(apiTokenList.statusCode, 200);
     assert.ok(!apiTokenList.body.includes(token));
     assert.ok(!(await as(viewer, 'GET', list)).body.includes(token));
-    assert.ok((await as(editor, 'GET', list)).body.includes(token));
+    const humanEditor=await as(editor, 'GET', list);
+    assert.equal(humanEditor.statusCode,200);
+    assert.equal(humanEditor.body.includes(token),list===envList,'notification credentials are masked even for human Editor');
   }
   const envUrl = '/environments/' + env.id;
   const channelUrl = '/channels/' + channel.id;
   for (const url of [envUrl, channelUrl]) {
     const rename = await as(editor, 'PATCH', url, { name: 'Safe renamed metadata' }, true);
-    assert.equal(rename.statusCode, 200);
+    assert.equal(rename.statusCode,url===envUrl?200:403);
     assert.ok(!rename.body.includes(token));
     assert.equal((await as(editor, 'DELETE', url, undefined, true)).statusCode, 403);
   }
