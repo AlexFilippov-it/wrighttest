@@ -1,6 +1,6 @@
 {
   "name": "backend",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -10,7 +10,7 @@
     "prisma:studio": "dotenv -e ../.env -- prisma studio",
     "test:trace": "dotenv -e ../.env -- tsx --test tests/failed-run-trace.test.ts",
     "test:unit": "node scripts/test-with-isolated-db.mjs",
-    "test:unit:isolated": "tsx --test tests/*.test.ts",
+    "test:unit:isolated": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "prisma:seed": "tsx prisma/seed.ts"
   },
   "prisma": {

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, rename, rm, rmdir, writeFile, lstat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 
-const version='1.0.0';
+const version='1.0.1';
 type Verdict='PASS'|'FAIL'|'ERROR'|'PENDING';
 type Summary={apiVersion:number;executionId:string;runId:string|null;status:string;verdict:Verdict;runUrl:string|null;counts:{total:number;passed:number;failed:number;broken:number;skipped:number};checks:Array<{name:string;status:string}>};
 class CliError extends Error{constructor(public code:number,message:string){super(message);}}

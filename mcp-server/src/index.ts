@@ -13,7 +13,7 @@ async function main() {
   const token = requiredEnvironment('WRIGHTTEST_API_TOKEN');
   const profile = resolveMcpProfile(process.env.WRIGHTTEST_MCP_PROFILE, token);
   const api = new WrightTestApi(requiredEnvironment('WRIGHTTEST_URL'), token);
-  const server = new McpServer({ name: 'wrighttest', version: '1.0.0' }, { maxToolInputElements: 10_000 });
+  const server = new McpServer({ name: 'wrighttest', version: '1.0.1' }, { maxToolInputElements: 10_000 });
   registerProfileTools(server, api, profile);
   await server.connect(new StdioServerTransport());
 }

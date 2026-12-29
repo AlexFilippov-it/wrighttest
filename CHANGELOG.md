@@ -1,6 +1,13 @@
 # Changelog
 
-## 1.0.0 — General Availability candidate
+## 1.0.1 — General Availability release line
+
+- Assigns a fresh release coordinate to the measured December GA runtime, preserving the unrelated historical public `v1.0.0` tag.
+- Synchronizes version metadata, CI templates and documentation. Distributes the CLI through the GitHub Release tarball and SHA-256 checksum, not a claimed npm-registry release.
+- Core release authorized conditional on required exact-SHA CI/Release Validation. Docker installation requires the confirmed matching image publication. External Slack, Telegram, webhook, SMTP, Jira and Linear integrations remain experimental, fixture-verified only; their real-provider acceptance remains NOT VERIFIED.
+- The [v1.0.1 release notes](docs/release/v1.0.1/release-notes.md) retain measured acceptance from the functional baseline, not a claim that every final workflow has already run.
+
+## 1.0.0 — December General Availability candidate (historical acceptance baseline)
 
 - Consolidates the native testing, AI-assisted authoring, API contracts, visual quality, scoped execution, CI/reporting, monitoring and failure intelligence workflows introduced in v0.5.0–v0.9.0.
 - Focuses on compatibility, confirmed defect fixes, independent security review, clean installation and recovery, not large new functionality.

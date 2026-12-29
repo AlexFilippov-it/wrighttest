@@ -1,6 +1,12 @@
 # Known Release Limitations
 
-## v1.0.0 — General Availability candidate
+## v1.0.1 — General Availability release line
+
+- Core release is authorized conditional on exact final CI/Release Validation. Published GitHub Release asset and matching five Docker tags/digests must be verified independently. The historical `v1.0.0` Git tag is preserved; do not mix it with the December runtime.
+- Slack, Telegram, HTTPS webhook, SMTP, Jira and Linear remain **experimental / real-provider NOT VERIFIED**, despite passed local protocol fixtures. External acceptance itself has not passed.
+- No new functional capability is claimed for the version/CLI distribution changes; all measured baseline runner, artifact, privacy and security limitations below remain applicable. See [v1.0.1 release notes](v1.0.1/release-notes.md) and [supported capabilities](../supported-capabilities.md).
+
+## v1.0.0 — December General Availability candidate (historical acceptance baseline)
 
 - Current [supported capabilities](../supported-capabilities.md) distinguish ordinary, isolated/private, CI and read-only scheduling. Earlier version notes below are historical. LOCAL GO and PUBLICATION NO-GO are recorded for the verified baseline in [v1.0 release notes](v1.0.0/release-notes.md). The historical public `v1.0.0` Git tag is not the December candidate. Do not overwrite that tag. No registry/package publication is inferred from local results or Git source changes.
 - Narrow authorized automated visual comparison does not expose protected images or generalize an ordinary reference across incompatible profiles. Protected/CI/recurring file operations remain denied. Automated accessibility is not full certification.

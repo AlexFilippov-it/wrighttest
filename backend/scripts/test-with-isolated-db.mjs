@@ -10,11 +10,16 @@ const root = path.resolve(backendRoot, '..');
 const require = createRequire(import.meta.url);
 const { config } = require('dotenv');
 const dotenvExpand = require('dotenv-expand');
-const loaded = config({ path: path.join(root, '.env') });
-if (loaded.error) throw new Error('The root .env is required for local PostgreSQL connection settings.');
-dotenvExpand.expand(loaded);
+// The CI job supplies a disposable service via DATABASE_URL / REDIS_HOST /
+// REDIS_PORT and has no untracked .env. With an explicit database URL, do not
+// inherit installation settings or credentials from the local .env.
+if (!process.env.DATABASE_URL) {
+  const loaded = config({ path: path.join(root, '.env') });
+  if (loaded.error) throw new Error('Provide DATABASE_URL explicitly or in the root .env for local PostgreSQL connection settings.');
+  dotenvExpand.expand(loaded);
+}
 
-if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required in the root .env.');
+if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required in the environment or root .env.');
 const sourceUrl = new URL(process.env.DATABASE_URL);
 if (!['localhost', '127.0.0.1', '::1'].includes(sourceUrl.hostname)) {
   throw new Error('Backend tests refuse to create or migrate databases on non-loopback PostgreSQL hosts.');

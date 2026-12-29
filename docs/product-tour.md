@@ -1,6 +1,6 @@
 # WrightTest Product Tour
 
-This gallery combines privacy-screened December candidate acceptance screenshots with earlier actual v0.5.0–v0.9.0 feature captures. It preserves the provenance of each image; earlier captures do not certify the current revision. No screenshots were generated to simulate evidence. See [v1.0 release notes](release/v1.0.0/release-notes.md).
+This gallery combines privacy-screened December candidate acceptance screenshots with earlier actual v0.5.0–v0.9.0 feature captures. It preserves the provenance of each image; earlier captures do not certify the current revision. No screenshots were generated to simulate evidence. See [v1.0.1 release notes](release/v1.0.1/release-notes.md) and [historical runtime acceptance](release/v1.0.0/release-notes.md). The December screenshots were not regenerated for the version-only release coordinate.
 
 [Start here](quick-start.md) · [Capability matrix](supported-capabilities.md)
 

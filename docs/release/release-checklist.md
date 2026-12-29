@@ -1,6 +1,6 @@
 # Release Checklist
 
-Current candidate: **v1.0.0 — GA acceptance, unpublished**. See [v1.0.0 Release Notes](v1.0.0/release-notes.md), the user-facing [Quick Start](../quick-start.md), and [capability matrix](../supported-capabilities.md). Local product and publication decisions are separate; exact final native Linux, upgrade/restore, security, hosted CI and external provider results belong in final acceptance. Prior release checklists below are historical, not evidence for the current candidate.
+Current release line: **v1.0.1 — GA, exact-SHA validation required before publication**. See [v1.0.1 Release Notes](v1.0.1/release-notes.md), the measured [v1.0.0 runtime baseline](v1.0.0/release-notes.md), the user-facing [Quick Start](../quick-start.md), and [capability matrix](../supported-capabilities.md). Preserve the historical public v1.0.0 tag. Core publication is authorized with experimental real-provider NOT VERIFIED limitations. Exact final CI/Release Validation must pass; verify the new tag, CLI tarball/checksum, Docker workflow and all five matching image tags/digests after publication. Prior release checklists below are historical, not evidence for the current release.
 
 ## Historical v0.4.0 checklist
 

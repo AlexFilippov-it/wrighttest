@@ -1,6 +1,6 @@
 # Security Guide
 
-Use this as the deployment/permission guide for the v1.0.0 GA candidate. Independent risk-oriented review and actual findings are recorded separately in [Release Notes](release/v1.0.0/release-notes.md). This guide does not itself certify all configurations or approve publication. [Supported capabilities](supported-capabilities.md).
+Use this as the deployment/permission guide for v1.0.1. Independent risk-oriented review and actual findings are recorded for the measured baseline in [Release Notes](release/v1.0.1/release-notes.md). This guide does not itself certify all configurations or approve publication. [Supported capabilities](supported-capabilities.md).
 
 ## Deployment secrets
 

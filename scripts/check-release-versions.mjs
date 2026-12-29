@@ -24,7 +24,9 @@ const runtime = [
 for (const [file, pattern] of runtime) assert.match(read(file), pattern, file + ' advertised version');
 
 for (const file of ['examples/ci/github-wrighttest.yml', 'examples/ci/gitlab-wrighttest.yml']) {
-  assert.match(read(file), new RegExp(String.raw`@wrighttest/cli@` + escapedVersion + String.raw`(?:\s|$)`), file + ' pinned CLI');
+  const expectedAsset = `https://github.com/AlexFilippov-it/wrighttest/releases/download/v${version}/wrighttest-cli-${version}.tgz`;
+  assert.ok(read(file).includes(expectedAsset + "'"), file + ' pinned CLI release asset');
+  assert.ok(read(file).includes(expectedAsset + ".sha256'"), file + ' pinned CLI checksum asset');
 }
 
 console.log('WrightTest version consistency: ' + version + ' (five manifests, lock, three runtime advertisements, two CI templates)');

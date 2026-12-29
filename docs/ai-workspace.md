@@ -88,4 +88,4 @@ A later focused English-language acceptance, after a narrow intent adjustment, c
 
 AI output can be incomplete, invalid or refused. Review actual evidence and correct unsupported inputs. A saved Check can be replayed without a new model call when no additional model-assisted task is requested.
 
-For combined exact v1.0.0 verification see [Release Notes](release/v1.0.0/release-notes.md); prior real-model successes and repeated native runs are historical evidence, not proof every prompt, site or provider works. If no approved network scope or real input is available, a draft may be created and explicitly marked unverified; never invent missing target facts.
+For v1.0.1 and the measured December runtime baseline see [Release Notes](release/v1.0.1/release-notes.md); prior real-model successes and repeated native runs are historical evidence, not proof every prompt, site or provider works. If no approved network scope or real input is available, a draft may be created and explicitly marked unverified; never invent missing target facts.

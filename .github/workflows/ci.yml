@@ -48,7 +48,6 @@ jobs:
       - run: npm run version:check
       - run: npm exec -w backend prisma generate
       - run: npm exec -w backend prisma validate
-      - run: npm exec -w backend prisma migrate deploy
       - run: PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install --with-deps chromium
       - run: npm exec -w backend tsc -- --noEmit -p tsconfig.json
       - run: npm exec -w frontend tsc -- --noEmit -p tsconfig.json
@@ -60,4 +59,6 @@ jobs:
       - run: npm run build -w cli
       - run: node cli/dist/index.js --version
       - run: npm test -w mcp-server
-      - run: npm run test:unit:isolated -w backend
+      # Creates, migrates, seeds and drops a separate random fixture database;
+      # NODE_ENV=test and per-process queue isolation remain inside the wrapper.
+      - run: npm run test:unit -w backend

@@ -57,7 +57,7 @@ export async function executionRoutes(app:FastifyInstance){
   });
   app.get(executionBase+'/version',async(req,reply)=>{
     if(!executionIdentity(req))return reply.code(403).send({error:'CI_TOKEN_REQUIRED'});
-    return {apiVersion:1,version:'1.0.0'};
+    return {apiVersion:1,version:'1.0.1'};
   });
   app.post(executionBase,async(req,reply)=>{
     try{const identity=executionIdentity(req);if(!identity)throw new ExecutionError(403,'CI_TOKEN_REQUIRED');

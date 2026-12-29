@@ -38,8 +38,16 @@ jobs:
         with:
           node-version: '22'
       - name: Install pinned CLI
-        # The package must first be released or provided via your trusted internal registry.
-        run: npm install --global @wrighttest/cli@1.0.0
+        # Exact GitHub Release asset and matching checksum; no npm registry publication required.
+        run: |
+          set -eu
+          cli_dir=$(mktemp -d)
+          trap 'rm -rf -- "$cli_dir"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 'https://github.com/AlexFilippov-it/wrighttest/releases/download/v1.0.1/wrighttest-cli-1.0.1.tgz' -o "$cli_dir/wrighttest-cli-1.0.1.tgz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 30 'https://github.com/AlexFilippov-it/wrighttest/releases/download/v1.0.1/wrighttest-cli-1.0.1.tgz.sha256' -o "$cli_dir/wrighttest-cli-1.0.1.tgz.sha256"
+          (cd "$cli_dir" && grep -Ex '[0-9a-f]{64}  wrighttest-cli-1\.0\.1\.tgz' 'wrighttest-cli-1.0.1.tgz.sha256' >/dev/null && sha256sum --strict -c 'wrighttest-cli-1.0.1.tgz.sha256')
+          npm install --global --ignore-scripts "$cli_dir/wrighttest-cli-1.0.1.tgz"
+          wrighttest --version
       - name: Run saved Suite
         id: wrighttest
         env:

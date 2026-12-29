@@ -1,6 +1,6 @@
 # Quick Start
 
-This walkthrough takes a new QA team from a clean installation to a saved Check, a native Run and an optional approved schedule/CI quality gate. The December v1.0.0 GA candidate is not a verified published registry release. Use the verified matching source SHA, not the historical `v1.0.0` Git tag; the latest previously verified registry release is v0.5.0 and requires its matching files. See [Installation](installation.md).
+This walkthrough takes a new QA team from a clean installation to a saved Check, a native Run and an optional approved schedule/CI quality gate. For v1.0.1, use the verified matching source SHA (or the matching release tag once verified), not the historical `v1.0.0` Git tag. Use prebuilt images only after actual matching Docker publication is confirmed. The separately verified v0.5.0 registry release remains available with its matching files. See [Installation](installation.md).
 
 ## 1. Start WrightTest
 
@@ -10,7 +10,7 @@ Install Docker Engine/Desktop with Compose V2. Make sure enough memory and disk 
 cp .env.example .env
 # Edit .env. Set unique ADMIN_PASSWORD, JWT_SECRET and POSTGRES_PASSWORD.
 # Generate DATABASE_CREDENTIALS_ENCRYPTION_KEY with: openssl rand -hex 32
-# Set WRIGHTTEST_IMAGE_TAG=local-1.0.0 for source builds; do not overwrite latest.
+# Set WRIGHTTEST_IMAGE_TAG=local-1.0.1 for source builds; do not overwrite latest.
 # For AI Browser exploration, set WRIGHTTEST_ISOLATED_BROWSER_ENABLED=1
 # and a separate WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET (64 hex).
 docker compose --profile isolated-browser up --build -d --wait
@@ -55,13 +55,13 @@ For monitoring, choose intentionally approved alert destinations. A preview or A
 
 ## 6. Run from CI/CD
 
-In **Project → CI/CD**, select the authorized saved Check or Suite and Environment. As Owner create a narrow revision-bound read-only execution token, keep it in your CI's protected secret store and never expose it in logs. The candidate CLI is available as a trusted local build, not a published npm release at this stage.
+In **Project → CI/CD**, select the authorized saved Check or Suite and Environment. As Owner create a narrow revision-bound read-only execution token, keep it in your CI's protected secret store and never expose it in logs. Use the version-matched CLI from the [GitHub Release asset](ci-execution.md) after publication: download `wrighttest-cli-1.0.1.tgz` and `wrighttest-cli-1.0.1.tgz.sha256`, verify the checksum, and install the tarball. Otherwise build the trusted matching source locally as below. No npm-registry publication is claimed.
 
 ```bash
 npm ci
 npm run build -w cli
 npm pack -w cli --pack-destination .
-npm install --global ./wrighttest-cli-1.0.0.tgz
+npm install --global ./wrighttest-cli-1.0.1.tgz
 wrighttest --version
 ```
 

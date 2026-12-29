@@ -11,7 +11,7 @@ Build a saved Check in a visual editor or AI Workspace, review the exact expecte
 
 [Quick Start](docs/quick-start.md) · [Product Tour](docs/product-tour.md) · [AI Workspace](docs/ai-workspace.md) · [CI/CD](docs/ci-execution.md) · [Supported capabilities](docs/supported-capabilities.md) · [Website](https://wrighttest.com)
 
-**Release status:** v1.0.0 GA candidate — LOCAL GO; PUBLICATION NO-GO. Consolidated local acceptance and six hosted GitHub/GitLab sandbox cases passed. Real external integrations remain unverified; this December candidate is not the historical public `v1.0.0` tag and no corresponding registry image or npm package is claimed. [Release notes and verification gates](docs/release/v1.0.0/release-notes.md).
+**Release status:** v1.0.1 is the December General Availability release line; exact-SHA CI/Release Validation must pass before publication. Consolidated local acceptance and six hosted GitHub/GitLab sandbox cases passed on the measured runtime baseline. Slack, Telegram, webhook, SMTP, Jira and Linear remain experimental (local fixture verification only; real provider NOT VERIFIED). The historical `v1.0.0` tag is preserved. Confirm the actual [GitHub Release](https://github.com/AlexFilippov-it/wrighttest/releases/tag/v1.0.1) and matching Docker Publish result before using released assets. [Release notes and verification gates](docs/release/v1.0.1/release-notes.md).
 
 ## Features
 
@@ -20,7 +20,7 @@ Build a saved Check in a visual editor or AI Workspace, review the exact expecte
 - **API import and contracts:** bounded static cURL, Postman v2.1, OpenAPI 3.0/3.1 and selected Browser network observations; native JSON Schema, status and business assertions. Import is preview/create, not execution.
 - **Visual Quality:** versioned human-approved screenshot baseline, masks, scoped visual comparison, local automated accessibility audit, synthetic file input and real completed-download assertions. Eligible isolated visual automation returns only permitted result metadata. File actions remain ordinary direct-human-only.
 - **CI/CD and native reports:** scoped revision-bound execution credentials, CLI quality gates, JUnit and Allure results, GitHub Actions/GitLab CI templates, authorized private environments. No model needed for native runs.
-- **Continuous Quality:** deterministic compatible failure groups, potentially-flaky history, read-only synthetic monitoring, incidents and approved alerts; Jira/Linear manual create/link workflows. Connector fixtures are not real-provider acceptance.
+- **Continuous Quality:** deterministic compatible failure groups, potentially-flaky history, read-only synthetic monitoring, incidents and approved alerts; Jira/Linear manual create/link workflows. External connectors are experimental and fixture-verified only, not real-provider acceptance.
 - **Passive Security:** exact project/environment Scope, passive endpoint inventory, findings and restricted AI/MCP assistance, not active scanning.
 - **Self-hosted operation:** Docker deployment, project roles, encrypted stored credentials, optional isolated Browser profile, local stdio MCP adapter and English/Russian UI.
 
@@ -34,16 +34,17 @@ These are measured acceptance captures of the December candidate (not mockups). 
 
 ## Quick Start
 
-Requires Docker Engine/Desktop and Compose V2. For the v1.0.0 candidate, build the matching verified source checkout; do not pull an unverified registry tag.
+Requires Docker Engine/Desktop and Compose V2. For v1.0.1, build the matching verified source checkout, or use its exact published image set only after the Docker Publish workflow and all five image tags/digests are confirmed. The older `v1.0.0` Git tag is not this release.
 
 ```bash
 git clone https://github.com/AlexFilippov-it/wrighttest.git
 cd wrighttest
-# Select the verified December candidate source SHA; do not check out the historical v1.0.0 tag.
+# Check out v1.0.1 once its release tag is verified, or select the verified source SHA.
+# Do not check out the historical v1.0.0 tag for this release.
 cp .env.example .env
 # Replace ADMIN_PASSWORD, JWT_SECRET, POSTGRES_PASSWORD with unique secrets.
 # Set DATABASE_CREDENTIALS_ENCRYPTION_KEY to openssl rand -hex 32 output.
-# Set WRIGHTTEST_IMAGE_TAG=local-1.0.0 for source builds; do not overwrite latest.
+# Set WRIGHTTEST_IMAGE_TAG=local-1.0.1 for source builds; do not overwrite latest.
 docker compose up --build -d --wait
 docker compose ps
 ```
@@ -95,7 +96,7 @@ AI proposals use the ordinary Check/Suite/Run data model. Provider output is unt
 - [CI/CD](docs/ci-execution.md) · [Recurring execution](docs/recurring-execution.md) · [Private environments](docs/private-environments.md)
 - [Failure Intelligence](docs/failure-intelligence.md) · [Synthetic Monitoring](docs/synthetic-monitoring.md) · [Integrations](docs/quality-integrations.md)
 - [Supported capabilities](docs/supported-capabilities.md) · [Passive Security](docs/security-analysis.md) · [Security guide](docs/security.md)
-- [Product Tour / gallery](docs/product-tour.md) · [Changelog](CHANGELOG.md) · [Release notes v1.0.0](docs/release/v1.0.0/release-notes.md) · [Known limitations](docs/release/known-limitations.md)
+- [Product Tour / gallery](docs/product-tour.md) · [Changelog](CHANGELOG.md) · [Release notes v1.0.1](docs/release/v1.0.1/release-notes.md) · [Known limitations](docs/release/known-limitations.md)
 
 ## License
 
