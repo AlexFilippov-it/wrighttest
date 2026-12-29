@@ -27,7 +27,7 @@ export const workspaceJobSchema=z.strictObject({
   confirmedContext:z.boolean(),rememberContext:z.boolean().optional(),clientRequestId:workspaceId.optional(),
   workflow:z.union([shopCheckoutInputSchema,shopFollowupInputSchema,z.lazy(()=>genericWorkflowSchema)]).optional(),
 });
-const sensitive=/\b(?:wts_|wtm_|sk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}|(?:password|passwd|secret|api[_-]?key|token|authorization|cookie)\s*[:=]\s*\S+/i;
+const sensitive=/(?:wt[msc]_|\bsk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}|(?:password|passwd|secret|api[_-]?key|token|authorization|cookie)\s*[:=]\s*\S+/i;
 export const safeWorkspaceText=(x:unknown,max:number):string|null=>{
   if(typeof x!=='string'||x.length>max||sensitive.test(x)||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(x))return null;
   return x;

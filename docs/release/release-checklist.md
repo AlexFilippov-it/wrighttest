@@ -1,6 +1,6 @@
 # Release Checklist
 
-Current candidate: **v0.7.0 — local, acceptance pending, unpublished**. Refer to [v0.7.0 release notes](v0.7.0/release-notes.md) for the ten mandatory local scenarios and limits. [v0.6.0 acceptance](v0.6.0/acceptance.md) preserves the prior measured baseline. Hosted GitHub/GitLab/native release gates remain deferred to the consolidated pre-publication acceptance. No external push/publication for these candidates.
+Current candidate: **v1.0.0 — GA acceptance, unpublished**. See [v1.0.0 Release Notes](v1.0.0/release-notes.md), the user-facing [Quick Start](../quick-start.md), and [capability matrix](../supported-capabilities.md). Local product and publication decisions are separate; exact final native Linux, upgrade/restore, security, hosted CI and external provider results belong in final acceptance. Prior release checklists below are historical, not evidence for the current candidate.
 
 ## Historical v0.4.0 checklist
 

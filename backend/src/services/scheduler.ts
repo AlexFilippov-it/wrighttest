@@ -1,3 +1,4 @@
+import {isBoundedCron} from '../utils/bounded-cron';
 import cron from 'node-cron';
 import type { Schedule } from '@prisma/client';
 import prisma from '../prisma';
@@ -17,7 +18,7 @@ class SchedulerService {
     this.unregister(schedule.id);
 
     if (!schedule.enabled) return;
-    if (!cron.validate(schedule.cron)) return;
+    if (!isBoundedCron(schedule.cron)) return;
 
     const task = cron.schedule(schedule.cron, async context => {
       console.log(`[Scheduler] Running schedule "${schedule.name}"`);

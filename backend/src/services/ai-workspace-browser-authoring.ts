@@ -1,3 +1,4 @@
+import {exactBrowserMutationMention} from './ai-workspace-mutation-intent';
 import { z } from 'zod';
 import type { AiProvider } from '@prisma/client';
 import { generateWorkspaceObject } from './ai-workspace-model';
@@ -41,17 +42,6 @@ const bad = () => new WorkspaceError(400,'INVALID_RESPONSE');
 function compactRecord(input: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(input).filter(([,value])=>value!==null));
 }
-function exactMutationMention(request: string, method: string, target: string) {
-  let parsed:URL;try{parsed=new URL(target);}catch{return false;}
-  for(const match of request.matchAll(/https?:\/\/[^\s<>"'«»]+/gu)) {
-    try {
-      if(new URL(match[0].replace(/[.,;!)]+$/,'')).href!==parsed.href) continue;
-      const near=request.slice(Math.max(0,match.index!-80),match.index);
-      if(new RegExp('(?:^|\\W)'+method+'(?:\\W|$)','i').test(near)&&!/(?:не\s+разреш|запрещ|deny|forbid|do not allow)/iu.test(near))return true;
-    }catch{/* malformed URL cannot authorize an HTTP mutation */}
-  }
-  return false;
-}
 
 export function scopedBrowserCreateOutput(raw: z.infer<typeof scopedBrowserCreateSchema>, request: string) {
   const parsed = scopedBrowserCreateSchema.parse(raw);
@@ -69,7 +59,7 @@ export function scopedBrowserCreateOutput(raw: z.infer<typeof scopedBrowserCreat
       if(wire.options){const options=compactRecord(wire.options);if(Object.keys(options).length)value.options=options;else delete value.options;}
       const step=StepSchema.parse(value);if(!genericEqual(value,step))throw bad();return step;
     });
-    for(const entry of parsed.browserRequests)if(!exactMutationMention(request,entry.method,entry.url))throw bad();
+    for(const entry of parsed.browserRequests)if(!exactBrowserMutationMention(request,entry.method,entry.url))throw bad();
     const run=explicitlyRuns(request);
     // Authoring-only Browser drafts are available even without Security Scope.
     // Capture or explicit mutation metadata requires a normal Check and existing guards.

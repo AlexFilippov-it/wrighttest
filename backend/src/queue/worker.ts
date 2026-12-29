@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { assertWorkspaceRunGuard } from '../services/ai-workspace';
 import {nativeDefinitionBinding} from '../services/native-execution';
 import { assertExecutionGuard } from '../services/execution';
+import {createIsolationGuardPoll,IsolatedBrowserLaunchError,mayReleaseIsolationLease,verifiedLaunchCleanup} from '../services/isolated-browser-lifecycle';
 import {pinPrivateTarget} from '../services/private-execution';
 import {shopOrderId,approvedShopDb} from '../services/ai-workspace-shop';
 import {assertGenericResolvedStep,genericRequestBudget,type GenericRunGuard} from '../services/ai-workspace-generic';
@@ -54,7 +55,7 @@ import {auditAccessibility,type AccessibilityAuditReport} from '../services/acce
 import {executeVisualStep,finalizeVisualEvidence} from '../services/visual-runner';
 import {cleanupExpiredVisualCaptures} from '../services/visual-store';
 import {VisualStepError,type VisualRunSummary,type VisualPendingEvidence} from '../services/visual-types';
-import {assertBrowserFileRunPolicy,createBrowserFileDirectory,attachBrowserFileRequestGuard,runBrowserUpload,runBrowserDownload,removeBrowserFileDirectory,expireBrowserFileFixtures,type FileStepResult} from '../services/browser-files';
+import {browserFileNetworkLaunchArgs,assertBrowserFileRunPolicy,createBrowserFileDirectory,attachBrowserFileRequestGuard,runBrowserUpload,runBrowserDownload,removeBrowserFileDirectory,expireBrowserFileFixtures,type FileStepResult} from '../services/browser-files';
 import { decryptRunVariablesSnapshot } from '../services/project-variable-crypto';
 import {
   buildActionCandidates,
@@ -314,7 +315,8 @@ async function runTest(job: Job<TestJobData>) {
   let isolationLease:{key:string,token:string}|null=null;
   let isolationAbort:AbortController|null=null;
   let isolationPoll:ReturnType<typeof setInterval>|null=null;
-  let isolationPolling=false, isolationFinishing=false;
+  let isolationGuardPoll:ReturnType<typeof createIsolationGuardPoll>|undefined;
+  let isolationLaunchAttempted=false,isolationLaunchCleanupVerified=false;
   let blockedGenericTraffic=false,optionalTelemetryBlocked=0;
   let healingTrafficSafe=true; // audit actual prefix traffic, without changing ordinary Run permissions
   let healingPrefixClicksSafe=true;
@@ -449,19 +451,18 @@ async function runTest(job: Job<TestJobData>) {
       isolationLease={key,token};isolationAbort=new AbortController();
       // Check cancellation/revocation even if no browser network event or
       // step completes. The independent runtime also has its own deadline.
-      isolationPoll=setInterval(()=>{
-        if(isolationFinishing||isolationPolling||isolationAbort?.signal.aborted)return;
-        isolationPolling=true;
-        void freshGeneric().then(latest=>{
-          if(!latest.browserIsolation||latest.browserIsolation.revision!==iso.revision)stopIsolated();
-        }).catch(()=>stopIsolated()).finally(()=>{isolationPolling=false;});
-      },1000);isolationPoll.unref();
+      isolationGuardPoll=createIsolationGuardPoll(async()=>{
+        const latest=await freshGeneric();return Boolean(latest.browserIsolation&&latest.browserIsolation.revision===iso.revision);
+      },reason=>{console.warn('[Worker] Isolated Browser authorization poll stopped runtime:',reason);stopIsolated();},()=>Boolean(isolationAbort?.signal.aborted));
+      isolationPoll=setInterval(()=>{void isolationGuardPoll?.tick();},1000);isolationPoll.unref();
       genericDeadline=setTimeout(stopIsolated,remaining);genericDeadline.unref();
       await freshGeneric();
       const browserTargets=[...generic.browserOrigins,...iso.dependencyOrigins];
       const privatePins=(executionOwnedRun||generic.workspacePrivateReadOnly)&&generic.privateGrant?await Promise.all(browserTargets.flatMap(origin=>{const target=generic.privateGrant!.web.find(t=>t.origin===origin);return target?[pinPrivateTarget(new URL(origin).hostname,target.addresses).then(p=>({origin,address:p.address}))]:[];})):[];
-      isolatedRuntime=await launchIsolatedBrowser({origins:browserTargets,privatePins,deadlineAt:generic.deadlineAt,
-        requestBudget:generic.requestBudget,signal:isolationAbort.signal});
+      isolationLaunchAttempted=true;
+      try{isolatedRuntime=await launchIsolatedBrowser({origins:browserTargets,privatePins,deadlineAt:generic.deadlineAt,
+        requestBudget:generic.requestBudget,signal:isolationAbort.signal});}
+      catch(error){isolationLaunchCleanupVerified=verifiedLaunchCleanup(error);console.warn('[Worker] Isolated Browser launch failed:',error instanceof IsolatedBrowserLaunchError?error.stage:'UNKNOWN','cleanupVerified='+isolationLaunchCleanupVerified);throw error;}
       browser=isolatedRuntime.browser;
       if(isolationAbort.signal.aborted)throw new Error('Isolated Browser authorization was withdrawn.');
       // No page artifacts from externally authenticated/untrusted pages in
@@ -478,7 +479,7 @@ async function runTest(job: Job<TestJobData>) {
         // Automation-ready ordinary references use the exact bundled full renderer, no fallback.
         visualRendererFingerprint=await (require('../services/visual-renderer.cjs') as {visualRendererFingerprint:()=>Promise<string>}).visualRendererFingerprint();
         browser=await chromium.launch({headless:true,channel:'chromium'});
-      }else browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:downloadsPath?{downloadsPath}:{});
+      }else browser = await launchChromium(generic?{args:['--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']}:filePolicy&&downloadsPath?{downloadsPath,args:await browserFileNetworkLaunchArgs(filePolicy.origins)}:downloadsPath?{downloadsPath}:{});
     }
     context = await browser.newContext({
       ...deviceConfig,
@@ -1040,7 +1041,7 @@ async function runTest(job: Job<TestJobData>) {
         : sanitizeRunDiagnostic(variableContext.redact(message)) as string
     );
   } finally {
-    isolationFinishing=true;if(isolationPoll)clearInterval(isolationPoll);if(fileCancelPoll)clearInterval(fileCancelPoll);
+    isolationGuardPoll?.finish();if(isolationPoll)clearInterval(isolationPoll);if(fileCancelPoll)clearInterval(fileCancelPoll);
     if(genericDeadline)clearTimeout(genericDeadline);
     try { if (context && passiveResponseListener) context.off('response', passiveResponseListener); } catch { /* passive listener cleanup */ }
     await passiveCollector?.finish().catch(() => undefined);
@@ -1088,18 +1089,20 @@ async function runTest(job: Job<TestJobData>) {
       await browser.close().catch(()=>{console.error('[Worker] Failed to close browser.');});
     }
     if(downloadsPath)await removeBrowserFileDirectory(downloadsPath).catch(()=>{runError??=new Error('File cleanup failed.');});
-    // If launch threw, the runtime contract guarantees its own cleanup. An
-    // uncertain close retains the lease until its bounded expiry instead of
-    // admitting another worker immediately.
-    if(isolationLease&&(isolatedClosed||!isolatedRuntime)){
+    // A thrown launch is not proof of cleanup. Only an untouched or
+    // explicitly acknowledged runtime may release the exact project fence.
+    // All uncertain exits retain the original bounded lease; never delete it
+    // by guessing from absent job sockets or retrying under a new token.
+    if(isolationLease&&mayReleaseIsolationLease({runtimeCreated:Boolean(isolatedRuntime),runtimeClosed:isolatedClosed,launchAttempted:isolationLaunchAttempted,launchCleanupVerified:isolationLaunchCleanupVerified})){
       const {key,token}=isolationLease;
-      await redis.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,key,token).catch(()=>{});
-    }
+      await redis.eval("if redis.call('GET',KEYS[1])==ARGV[1] then return redis.call('DEL',KEYS[1]) else return 0 end",1,key,token).catch(()=>{console.warn('[Worker] Isolated Browser lease release unavailable; bounded expiry retained.');});
+    }else if(isolationLease)console.warn('[Worker] Isolated Browser cleanup not verified; bounded project lease retained.');
 
   }
 
   const runtimeEntries = variableContext.getRuntimeEntries();
   resultSecrets.observeRuntime(runtimeEntries);
+  resultSecrets.observeTokenLiterals(stepResults);
   if (runError) runError = new Error(resultSecrets.text(runError.message) || 'Sensitive diagnostics are omitted.');
   if (isAuthRefresh && runError && runSnapshot.authStateId) {
     await failAuthRefresh(runSnapshot.authStateId, runError).catch(() => {

@@ -1,3 +1,5 @@
+import {exactBrowserMutationMention,exactSyntheticMutationMention} from './ai-workspace-mutation-intent';
+import {isBoundedCron} from '../utils/bounded-cron';
 import {planWorkspaceIntelligence,bindWorkspaceMonitor,saveWorkspaceMonitor} from './ai-workspace-intelligence';
 import {isIntelligenceOperation,intelligenceIntent} from './ai-workspace-intelligence-policy';
 import {bindIsolatedVisualReferences} from './visual-store';
@@ -6,7 +8,6 @@ import {qualityAuthoringIntent,qualityInventory,compileQualityAuthoring,validate
 import {semanticBrowserAssetsOptional} from './isolated-browser-guard-policy';
 import {z} from 'zod';
 import {Prisma,type AiWorkspaceTask,type AiWorkspaceSession,type TestRun,type AiProvider,type SecurityConfiguration,type Test} from '@prisma/client';
-import cron from 'node-cron';
 import prisma from '../prisma';
 import redis from '../redis';
 import {requireProjectRole} from '../utils/project-access';
@@ -175,7 +176,7 @@ type BoundPlan={binding:string,details:Record<string,unknown>,checks:CheckBindin
 type CompoundOperation=Extract<GenericOperation,{kind:'CREATE_WORKFLOW'}>;
 export const scheduleDraftNotice='Disabled draft. A separate Owner approval can enable a read-only recurring Suite without a model; legacy one-shot fixture restrictions remain unchanged.';
 function validateDraftSchedule(x:{cron:string,timezone:string}){
-  if(x.cron.trim().split(/\s+/).length!==5||!cron.validate(x.cron))throw new WorkspaceError(400,'INVALID_RESPONSE');
+  if(x.cron.trim().split(/\s+/).length!==5||!isBoundedCron(x.cron))throw new WorkspaceError(400,'INVALID_RESPONSE');
   try{new Intl.DateTimeFormat('en',{timeZone:x.timezone});}catch{throw new WorkspaceError(400,'INVALID_RESPONSE');}
 }
 export function compoundSuiteConfig(op:CompoundOperation,ids:Record<string,string>):SuiteExecutionConfig {
@@ -383,7 +384,7 @@ export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,opera
           if(/(?:exactly\s+one|ровно\s+од[иу]н|ровно\s+одну)/iu.test(requestText)&&mutations.length+browserMutations.length!==1)throw authFailure();
           approvedHttpMutations=[...mutations,...browserMutations].map(m=>{
             const u=genericScopedUrl(m.url,config.origins,true);
-            if(!new RegExp('(?:^|[^A-Z])'+m.method+'(?:$|[^A-Z])','i').test(requestText)||!requestText.includes(u.pathname))throw authFailure();
+            if(!exactSyntheticMutationMention(requestText,m.method,u.href))throw authFailure();
             return {method:m.method,origin:u.origin,path:u.pathname};
           });
         }
@@ -403,7 +404,7 @@ export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,opera
         // Same immutable source/runtime binding used by controlled activation.
         await (await import('./ai-workspace-generic-schedule')).verifyGenericScheduleDraft(tx,schedule,actorId,lock);
       }
-      if(!schedule||!cron.validate(operation.cron)||operation.cron.trim().split(/\s+/).length!==5)throw new WorkspaceError(400,'INVALID_RESPONSE');
+      if(!schedule||!isBoundedCron(operation.cron)||operation.cron.trim().split(/\s+/).length!==5)throw new WorkspaceError(400,'INVALID_RESPONSE');
       if(operation.timezone)try{new Intl.DateTimeFormat('en',{timeZone:operation.timezone});}catch{throw new WorkspaceError(400,'INVALID_RESPONSE');}
       if(schedule.environmentId!==scope.environmentId)throw authFailure();
       if(schedule.testId)guardParts.push(await loadCheck(tx,scope,schedule.testId));
@@ -445,7 +446,10 @@ export async function bindGenericPlan(tx:Tx,scope:Namespace,actorId:string,opera
     const browserOrigins=[...new Set(result.checks.flatMap(c=>c.browserOrigins))];
     const httpOrigins=[...new Set(result.checks.flatMap(c=>c.httpOrigins))];
     const mutations='browserRequests' in operation?operation.browserRequests??[]:[];
-    for(const entry of mutations)genericScopedUrl(entry.url,browserOrigins);
+    for(const entry of mutations){genericScopedUrl(entry.url,browserOrigins);if(requestText&&!exactBrowserMutationMention(requestText,entry.method,entry.url))throw authFailure();}
+    // Native CI/recurring callers supply their separately approved exact scope
+    // with an empty requestText. Workspace-authored plans must be grounded in
+    // the latest human request, never just a model-selected mutation URL.
     const isolationPolicies=result.checks.flatMap(c=>c.browserIsolation?[c.browserIsolation]:[]);
     result.details={...result.details,browserOrigins,httpOrigins,browserRequests:mutations,...(isolationPolicies.length?{browserIsolation:{mode:'ISOLATED',policies:isolationPolicies}}:{})};
     guardParts.push(await commonBinding(tx,scope));

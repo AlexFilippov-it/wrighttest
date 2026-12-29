@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import test from 'node:test';
-import { createPinnedAddressLookup, executeHttpRequest, HttpRequestError } from '../src/services/http-request';
+import { createPinnedAddressLookup, executeHttpRequest, HttpRequestError, resolveExecutionHttpAddress } from '../src/services/http-request';
 import { VariableContext } from '../src/utils/variable-context';
 import type { Step } from '../src/types/step';
 import { StepSchema } from '../src/schemas/test.schema';
@@ -166,4 +166,15 @@ test('redirects to private destinations are rejected before connecting', async (
     if (previousNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previousNodeEnv;
     delete process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK;
   }
+});
+
+
+test('public execution resolver denies any DNS alias to hard blocked platform/metadata addresses including IPv4-mapped records', async()=>{
+  const resolver=(answers:string[])=>(async()=>answers.map(address=>({address,family:address.includes(':')?6:4}))) as never;
+  const alias=new URL('https://quality-fixture.example.test/');
+  for(const records of [['168.63.129.16'],['::ffff:168.63.129.16'],['169.254.169.254'],['100.100.100.200'],['8.8.8.8','168.63.129.16'],['2606:4700:4700::1111','::ffff:168.63.129.16']])
+    await assert.rejects(resolveExecutionHttpAddress(alias,null,resolver(records)),(err:unknown)=>err instanceof HttpRequestError&&err.code==='HTTP_SECURITY');
+  assert.deepEqual(await resolveExecutionHttpAddress(alias,null,resolver(['8.8.8.8'])),{address:'8.8.8.8',family:4});
+  assert.deepEqual(await resolveExecutionHttpAddress(alias,null,resolver(['2606:4700:4700::1111'])),{address:'2606:4700:4700::1111',family:6});
+  await assert.rejects(resolveExecutionHttpAddress(new URL('https://168.63.129.16/'),null,resolver(['8.8.8.8'])),(err:unknown)=>err instanceof HttpRequestError&&err.code==='HTTP_SECURITY');
 });

@@ -88,8 +88,8 @@ export async function updateGenericScheduleTime(row:Schedule,actor:string,cron:s
   if(!nextOneShotOccurrence(cron,timezone,new Date())){
     // A draft may carry an ordinary future calendar schedule; enforce syntax
     // separately (activation is only for a tick within ten minutes).
-    const {parseExpression}=await import('cron-parser');
-    try{if(cron.trim().split(/\s+/).length!==5)throw new Error();parseExpression(cron,{tz:timezone}).next();}catch{throw new WorkspaceError(400,'INVALID_INPUT');}
+    const {CronExpressionParser}=await import('cron-parser');
+    try{if(cron.trim().split(/\s+/).length!==5)throw new Error();CronExpressionParser.parse(cron,{tz:timezone}).next();}catch{throw new WorkspaceError(400,'INVALID_INPUT');}
   }
   return prisma.$transaction(async tx=>{
     const current=await lockSchedule(tx,row.id,row.projectId);

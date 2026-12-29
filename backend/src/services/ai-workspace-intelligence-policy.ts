@@ -1,6 +1,6 @@
 import {z} from 'zod';
 // Keep operation schemas independent of generic workspace-policy initialization.
-const safeWorkspaceText=(x:unknown,max:number):x is string=>typeof x==='string'&&x.length<=max&&!/[\u0000-\u001f\u007f]|\b(?:wts_|wtm_|sk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}|(?:password|passwd|secret|api[_-]?key|token|authorization|cookie)\s*[:=]\s*\S+/i.test(x);
+const safeWorkspaceText=(x:unknown,max:number):x is string=>typeof x==='string'&&x.length<=max&&!/[\u0000-\u001f\u007f]|(?:wt[msc]_|\bsk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}|(?:password|passwd|secret|api[_-]?key|token|authorization|cookie)\s*[:=]\s*\S+/i.test(x);
 
 const id=z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const hypothesis=z.enum(['APPLICATION_DEFECT','LOCATOR_CHANGE','TEST_DATA','ENVIRONMENT','CONNECTION','INSUFFICIENT_DATA']);

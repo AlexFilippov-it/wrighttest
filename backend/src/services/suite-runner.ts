@@ -1,3 +1,4 @@
+import {sanitizeRunDiagnostic} from '../utils/run-output-privacy';
 import type { Prisma, SuiteExecutionMode, SuiteRunStatus, Test } from '@prisma/client';
 import prisma from '../prisma';
 import { encryptRunVariablesSnapshot, decryptRunVariablesSnapshot, isProjectVariableEncryptionConfigured } from './project-variable-crypto';
@@ -424,7 +425,8 @@ export async function expireSuiteHandoffs() {
   }
 }
 
-export async function getSafeSuiteRun(id: string) {
+// Read-only historical projection. Foreign/malformed links are never evidence.
+export async function getSafeSuiteRun(id: string, metadataOnly=false) {
   const run = await prisma.suiteRun.findUnique({
     where: { id },
     select: {
@@ -434,23 +436,27 @@ export async function getSafeSuiteRun(id: string) {
       finishedAt: true, createdAt: true,
       testRuns: {
         orderBy: { suiteOrder: 'asc' },
-        select: { id: true, testId: true, suiteOrder: true, status: true, startedAt: true, finishedAt: true, durationMs: true, error: true, dataCaseName: true, dataCaseIndex: true, currentStep: true, totalSteps: true, test: { select: { name: true } } }
+        select: { id: true, testId: true, suiteOrder: true, status: true, startedAt: true, finishedAt: true, durationMs: true, error: true, dataCaseName: true, dataCaseIndex: true, currentStep: true, totalSteps: true, environmentId:true,test: { select: { name: true, projectId:true } } }
       }
     }
   });
   if (!run) return null;
-  const config = run.configSnapshot as unknown as SuiteExecutionConfig;
-  const configuredTests = await prisma.test.findMany({
-    where: { id: { in: config.orderedTestIds }, projectId: run.projectId },
-    select: { id: true, name: true }
-  });
-  const testNames = new Map(configuredTests.map((test) => [test.id, test.name]));
-  return {
-    ...run,
-    orderedChecks: config.orderedTestIds.map((testId, order) => ({
-      testId,
-      name: testNames.get(testId) ?? testId,
-      order
-    }))
-  };
+  const raw=run.configSnapshot&&typeof run.configSnapshot==='object'&&!Array.isArray(run.configSnapshot)?run.configSnapshot as unknown as Partial<SuiteExecutionConfig>:{};
+  const ids=Array.isArray(raw.orderedTestIds)?raw.orderedTestIds.filter((x):x is string=>typeof x==='string'):[];
+  const [configuredTests,environment,suite]=await Promise.all([
+    prisma.test.findMany({where:{id:{in:ids},projectId:run.projectId},select:{id:true,name:true}}),
+    run.environmentId?prisma.environment.findFirst({where:{id:run.environmentId,projectId:run.projectId},select:{id:true}}):null,
+    run.suiteId?prisma.suite.findFirst({where:{id:run.suiteId,projectId:run.projectId},select:{id:true}}):null
+  ]);
+  const foreignEnvironment=Boolean(run.environmentId&&!environment);
+  const names=new Map(configuredTests.map(test=>[test.id,test.name]));
+  const orderedChecks=ids.flatMap((testId,order)=>names.has(testId)?[{testId,name:sanitizeRunDiagnostic(names.get(testId)) as string,order}]:[]);
+  const validMapping=(m:any)=>m&&typeof m==='object'&&names.has(m.sourceTestId)&&names.has(m.targetTestId)&&typeof m.outputVariable==='string'&&typeof m.targetVariable==='string';
+  const safeMapping=(m:any)=>({sourceTestId:m.sourceTestId,targetTestId:m.targetTestId,outputVariable:sanitizeRunDiagnostic(m.outputVariable),targetVariable:sanitizeRunDiagnostic(m.targetVariable)});
+  const mappings=Array.isArray(raw.mappings)?raw.mappings.filter(validMapping).map(m=>({...safeMapping(m),required:m.required===true,...(['string','number','boolean','json','null'].includes(m.expectedType??'')?{expectedType:m.expectedType}:{})})):[];
+  const cases=raw.dataCaseIndexes&&typeof raw.dataCaseIndexes==='object'&&!Array.isArray(raw.dataCaseIndexes)?Object.fromEntries(Object.entries(raw.dataCaseIndexes).filter(([key,value])=>names.has(key)&&Number.isInteger(value)&&value>=0)):{};
+  const outputMetadata=foreignEnvironment?[]:Array.isArray(run.outputMetadata)?run.outputMetadata.filter(validMapping).map((m:any)=>({...safeMapping(m),type:['string','number','boolean','json','null'].includes(m.type)?m.type:'unknown',secret:m.secret===true})):[];
+  const {configSnapshot:_config,outputMetadata:_output,testRuns:_runs,...rest}=run;
+  return {...rest,suiteId:suite?.id??null,suiteName:sanitizeRunDiagnostic(run.suiteName),environmentId:environment?.id??null,error:foreignEnvironment||metadataOnly?null:sanitizeRunDiagnostic(run.error),configSnapshot:{orderedTestIds:orderedChecks.map(x=>x.testId),mappings,dataCaseIndexes:cases},outputMetadata,orderedChecks,
+    testRuns:run.testRuns.filter(r=>r.test.projectId===run.projectId).map(({test,environmentId,...r})=>{const hidden=foreignEnvironment||environmentId!==run.environmentId;return {...r,dataCaseName:hidden?null:sanitizeRunDiagnostic(r.dataCaseName),error:hidden||metadataOnly?null:sanitizeRunDiagnostic(r.error),test:{name:sanitizeRunDiagnostic(test.name)}};})};
 }

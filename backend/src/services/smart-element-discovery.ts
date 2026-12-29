@@ -6,7 +6,7 @@ import type {Step} from '../types/step';
 import type {ProviderTokenUsage} from './ai-provider';
 import {generateWorkspaceObject} from './ai-workspace-model';
 import {WorkspaceError} from './ai-workspace-policy';
-import {groundedDiscoveryUrl,discoveryFillIntent,discoveryPressIntent} from './smart-discovery-policy';
+import {groundedDiscoveryUrl,discoveryFillIntent,discoveryPressIntent,unquotedIntent} from './smart-discovery-policy';
 import {encodeSmartLocator, resolveSmartLocator, smartLocatorCount, safeSemanticClassToken, type SmartLocator} from '../utils/smart-locator';
 
 // Data-only map: no HTML, input value, href, raw accessibility snapshot,
@@ -100,14 +100,62 @@ const candidateActionSchema=z.strictObject({action:z.enum(['click','fill','press
 export const discoveryDecisionSchema=z.strictObject({snapshotId:z.string().max(80),actions:z.array(candidateActionSchema).max(5),complete:z.boolean(),clarification:z.string().max(500).nullable(),name:z.string().max(130).nullable()});
 export type DiscoveryDecision=z.infer<typeof discoveryDecisionSchema>;
 const literal=(prompt:string,value:string)=>value.length>0&&value.length<=500&&!sensitive.test(value)&&!/[\x00-\x1f{}]/.test(value)&&prompt.normalize('NFC').includes(value.normalize('NFC'));
+// These are human-intent checks, not a way to execute page instructions.
+// A model may choose a unique, valid element that is completely unrelated to
+// the requested click. Discovery is live before the Check's approval, so the
+// selected target must be grounded in a positively requested interaction.
+const candidateLabels=(c:DiscoveryCandidate)=>[c.name,c.label,c.placeholder,c.testId].filter((x):x is string=>typeof x==='string'&&safeDiscoveryLabel(x));
+function containsExactLabel(text:string,label:string){
+ const escaped=label.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp('(?:^|[^\\p{L}\\p{N}_-])'+escaped+'(?=$|[^\\p{L}\\p{N}_-])','iu').test(text.normalize('NFC'));
+}
+function positiveInteractionClauses(prompt:string,verb:RegExp){
+ const masked=unquotedIntent(prompt),matches=[...masked.matchAll(verb)];const clauses:string[]=[];
+ for(const [i,m] of matches.entries()){
+  const start=m.index!,before=masked.slice(Math.max(0,start-48),start).split(/[;.!?\n,]/u).at(-1)??'';
+  if(/(?:\b(?:do not|don't|never|without)\s+(?:\w+\s+){0,2}|(?:^|\s)(?:не|нельзя|запрещено|без)\s+(?:[\p{L}]+\s+){0,2})$/iu.test(before))continue;
+  const end=Math.min(matches[i+1]?.index??prompt.length,start+(masked.slice(start).search(/[;.!?\n]/u)<0?prompt.length-start:masked.slice(start).search(/[;.!?\n]/u)));
+  clauses.push(prompt.slice(start+m[0].length,end));
+ }return clauses;
+}
+function requestedClickTarget(snapshot:DiscoverySnapshot,candidate:DiscoveryCandidate,prompt:string){
+ const clauses=positiveInteractionClauses(prompt,/\b(?:click|select|tap)\b|(?:нажм|нажа|клик|выбер|выбрать)[\p{L}]*/giu);
+ if(!clauses.length)return false;
+ const isGrounded=(text:string,c:DiscoveryCandidate)=>candidateLabels(c).some(label=>containsExactLabel(text,label));
+ for(const clause of clauses){
+  const named=snapshot.candidates.filter(c=>['button','link','tab','menuitem','checkbox','radio'].includes(c.role)&&isGrounded(clause,c));
+  if(named.length){
+   // The earliest explicitly named control is the click target; a later
+   // named link/card can be its context, not a second implicit destination.
+   const firstName=(c:DiscoveryCandidate)=>Math.min(...candidateLabels(c).filter(l=>containsExactLabel(clause,l)).map(l=>clause.normalize('NFC').toLocaleLowerCase().indexOf(l.normalize('NFC').toLocaleLowerCase())));
+   const first=Math.min(...named.map(firstName));const primary=named.filter(c=>firstName(c)===first);
+   if(/\b(?:or|either)\b|(?:^|\s)или(?:\s|$)/iu.test(clause)&&new Set(named.map(c=>c.name??c.label??c.testId)).size>1)continue;
+   if(primary.some(c=>c.id===candidate.id))return true;continue;
+  }
+  // Referring to the already named matching item is legitimate; do not infer
+  // a generic arbitrary button from a bare "click" or "click somewhere".
+  if(/(?:\bmatching\s+(?:application|app|product|item|result|card|link)\b|(?:найденн[\p{L}]*|соответствующ[\p{L}]*)\s+(?:приложен[\p{L}]*|товар[\p{L}]*|карточк[\p{L}]*|результат[\p{L}]*))/iu.test(clause)&&isGrounded(prompt,candidate))return true;
+  if(/^(?:\s*(?:on\s+)?(?:it|that button|this button|the found element)|\s*(?:на\s+)?(?:него|нее|неё|его|её|эту кнопку|этот элемент))(?:\s|$|[,.])/iu.test(clause)){
+   const earlier=snapshot.candidates.filter(c=>['button','link','tab','menuitem','checkbox','radio'].includes(c.role)&&isGrounded(prompt,c));if(earlier.length===1&&earlier[0].id===candidate.id)return true;
+  }
+ }
+ return false;
+}
+function requestedInputTarget(snapshot:DiscoverySnapshot,candidate:DiscoveryCandidate,prompt:string){
+ if(candidateLabels(candidate).some(label=>containsExactLabel(prompt,label)))return true;
+ const inputs=snapshot.candidates.filter(c=>['textbox','searchbox'].includes(c.role));
+ const search=/(?:\bsearch\s+(?:field|box|input|form)|searchbox|поиск[\p{L}]*|поле\s+поиска)/iu.test(prompt);
+ if(search&&candidate.role==='searchbox')return inputs.filter(c=>c.role==='searchbox').length===1;
+ // A sole input is enough for the user's generic "find a field and enter".
+ return inputs.length===1&&inputs[0].id===candidate.id&&/(?:\b(?:field|input|box|textbox|searchbox)\b|поле|форм[\p{L}]*)/iu.test(prompt);
+}
 export function validateDiscoveryDecision(snapshot:DiscoverySnapshot,decision:DiscoveryDecision,prompt:string){
  if(decision.snapshotId!==snapshot.id||decision.actions.length===0&&!decision.complete&&!decision.clarification||decision.clarification&&decision.actions.length)throw bad();
  return decision.actions.map(a=>{
   if(a.action==='assertURL'){if(a.candidateId!==null||!a.value||!groundedDiscoveryUrl(prompt,a.value)||!/^https?:\/\//i.test(a.value))throw bad();return {action:a, candidate:undefined};}
   const candidate=snapshot.candidates.find(c=>c.id===a.candidateId);if(!candidate)throw bad();
-  if(a.action==='fill'&&(!a.value||!discoveryFillIntent(prompt,a.value)||!literal(prompt,a.value)||!['textbox','searchbox'].includes(candidate.role)))throw bad();
-  if(a.action==='press'&&(a.value!=='Enter'||!discoveryPressIntent(prompt)||!['textbox','searchbox','button'].includes(candidate.role)))throw bad();
-  if(a.action==='click'&&(!/(?:нажм|нажа|клик|click|выбер|выбрать)/iu.test(prompt)||a.value!==null||!['button','link','tab','menuitem','checkbox','radio'].includes(candidate.role)))throw bad();
+  if(a.action==='fill'&&(!a.value||!positiveInteractionClauses(prompt,/\b(?:fill|type|enter|search for)\b|(?:введ|напиш|заполн)[\p{L}]*/giu).length||!discoveryFillIntent(prompt,a.value)||!literal(prompt,a.value)||!['textbox','searchbox'].includes(candidate.role)||!requestedInputTarget(snapshot,candidate,prompt)))throw bad();
+  if(a.action==='press'&&(a.value!=='Enter'||!positiveInteractionClauses(prompt,/\b(?:press|hit|tap)\s+(?:the\s+)?Enter\b|(?:нажм|нажа|нажать)[\p{L}]*\s+(?:клавиш[\p{L}]*\s+)?(?:Enter|ввод)|\bEnter\s+key\b/giu).length||!discoveryPressIntent(prompt)||!['textbox','searchbox','button'].includes(candidate.role)||!(candidate.role==='button'?positiveInteractionClauses(prompt,/\b(?:press|hit|tap)\s+(?:the\s+)?Enter\b|(?:нажм|нажа|нажать)[\p{L}]*\s+(?:клавиш[\p{L}]*\s+)?(?:Enter|ввод)/giu).some(c=>candidateLabels(candidate).some(l=>containsExactLabel(c,l))):requestedInputTarget(snapshot,candidate,prompt))))throw bad();
+  if(a.action==='click'&&(a.value!==null||!['button','link','tab','menuitem','checkbox','radio'].includes(candidate.role)||!requestedClickTarget(snapshot,candidate,prompt)))throw bad();
   if(a.action==='assertText'&&(!/(?:провер|убед|ожидаем|должн|assert|verify|expect)/iu.test(prompt)||!a.value||!literal(prompt,a.value)))throw bad();
   if(a.action==='assertVisible'&&(a.value!==null||!/(?:видим|(?<![\p{L}])(?:виден|видна|видно|видны)(?![\p{L}])|отображ|существ|visible|appear|присутств)/iu.test(prompt)))throw bad();
   // Duplicate controls must be grounded in the user's named parent. The

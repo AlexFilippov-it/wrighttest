@@ -2,7 +2,7 @@
 
 AI Workspace is a natural-language QA assistant within WrightTest. It uses the same durable projects, Checks, environments, Suites, schedules and run history as the visual editor. A conversation is not a successful test: review the generated steps, approve the actual operation and inspect real Run Results.
 
-[Product Tour](product-tour.md) · [AI provider details](ai-providers.md) · [Passive Security](security-analysis.md) · [External MCP](mcp-server.md)
+[Quick Start](quick-start.md) · [Supported capabilities](supported-capabilities.md) · [Product Tour](product-tour.md) · [AI provider details](ai-providers.md) · [Passive Security](security-analysis.md) · [External MCP](mcp-server.md)
 
 ## 1. Configure an AI provider
 
@@ -58,15 +58,15 @@ Review each section, dependency, assertion, capture and actual Run. A generated 
 
 See [HTTP/API testing](api-testing.md), [database testing](database-testing.md), and [user guide](user-guide.md).
 
-### Diagnose failures, prepare monitor and issue (v0.9.0 candidate)
+### Diagnose failures, prepare monitor and issue
 
 Ask about a selected existing Check/Run, comparable last success and recurring failure observations. Safe factual evidence and plausible causes are separate; an unknown last good is not fabricated. A prepared issue or monitor plan is not permission to send or activate. Confirm exact destination, existing target, read-only eligibility, cadence and thresholds separately. No AI approval of scope/baseline or changing expected behavior to green. [Failure Intelligence](failure-intelligence.md) · [Synthetic Monitoring](synthetic-monitoring.md) · [Integrations](quality-integrations.md).
 
-### Author Visual Quality steps (v0.8.0 candidate)
+### Author Visual Quality steps
 
-Ask to create a saved Browser quality Check or insert a specific quality step with a grounded target: compare a unique product region while masking the supplied changing timestamp; audit serious/critical accessibility violations; download and assert a separately supplied expected filename/hash; use a registered synthetic file reference and real input locator. Review the typed draft and preserve all previous business assertions. AI never approves a baseline, resolves an unknown expected hash from observation, weakens a threshold, drops a rule, launches an unapproved write or sees raw bytes/images. Ordinary-only quality authoring requires exact human-supplied safe selectors and remains explicitly UNVERIFIED until actual separate native execution. If a target is missing or ambiguous, the supported path is clarification, not a guessed selector. For visual baseline capture and file execution use the separately approved eligible ordinary human Check run; a protected or CI path cannot switch to ordinary automatically. See [Visual Quality runner capabilities](visual-quality.md).
+Ask to create a saved Browser quality Check or insert a specific quality step with a grounded target: compare a unique product region while masking the supplied changing timestamp; audit serious/critical accessibility violations; download and assert a separately supplied expected filename/hash; use a registered synthetic file reference and real input locator. Review the typed draft and preserve all previous business assertions. AI never approves a baseline, resolves an unknown expected hash from observation, weakens a threshold, drops a rule, launches an unapproved write or sees raw bytes/images. Ordinary-only quality authoring requires exact human-supplied safe selectors and remains explicitly UNVERIFIED until actual separate native execution. If a target is missing or ambiguous, the supported path is clarification, not a guessed selector. For baseline capture and file actions use separately approved eligible ordinary direct-human runs. Compatible isolated native visual repeat/CI/scheduling requires exact approved reference/profile and scope; no ordinary fallback or protected screenshot export. See [supported capabilities](supported-capabilities.md).
 
-### Import a reviewed API workflow (v0.7.0 candidate)
+### Import a reviewed API workflow
 
 Use **Import API Tests** to prepare a selected safe preview from an existing API description or retained Browser API observation. From the unapplied preview choose **Copy selected import details for AI Workspace** and include the exact operations/expected statuses in a plain-language authoring request. Provide actual required business values, an explicit schema choice, typed capture, and known read-only SQL alias/table where relevant. The model receives a bounded import inventory, not raw credentials or imported scripts; the backend materializes the selected request/contract rather than trusting invented endpoints. Review the native saved draft in the same project/Environment and confirm a separate authorized run.
 
@@ -80,10 +80,12 @@ A supported evidence-based repair compares the fresh isolated failure evidence w
 
 Ambiguous or missing candidates, missing prior semantic evidence, stale revisions and actual assertion mismatches are not silently healed. They remain a failure or a request for clarification. No arbitrary replay of potentially mutating steps is used merely to gather V2 repair evidence. A genuine application defect must not be hidden by deleting or replacing the expected behavior.
 
-## 6. What was verified for v0.5.0
+## 6. Earlier verified workflows and current acceptance
 
 Targeted local acceptance with a real configured GPT-6 Luna connection on isolated synthetic QA fixtures included project drafting, creation and scoped execution, incremental edits, Browser/API/SQL workflows, variable capture, Suite composition, an approved read-only schedule occurrence, passive Security and repair without weakened assertions. Smart Discovery and Smart Self-Healing were additionally tested on controlled fixtures; selected public read-only browser scenarios passed after bounded integration fixes, including two six-step Checks using the new stock Compose profile on its tested mixed-platform setup and a same-Check replay requiring no additional AI call. Earlier intent failures failed closed; one visible-text validation defect was fixed without weakening the assertion. This does **not** establish first-attempt success on every website, arbitrary authentication/payment flows, production readiness, full access-control coverage or universal model compatibility.
 
 A later focused English-language acceptance, after a narrow intent adjustment, confirmed a four-step search Check and a separately approved follow-up that extended the same Check to eight steps while preserving all original steps and assertions. The follow-up saved the Check without an implicit rerun; an earlier vague assertion required clarification. This does not imply first-attempt success for arbitrary requests.
 
 AI output can be incomplete, invalid or refused. Review actual evidence and correct unsupported inputs. A saved Check can be replayed without a new model call when no additional model-assisted task is requested.
+
+For combined exact v1.0.0 verification see [Release Notes](release/v1.0.0/release-notes.md); prior real-model successes and repeated native runs are historical evidence, not proof every prompt, site or provider works. If no approved network scope or real input is available, a draft may be created and explicitly marked unverified; never invent missing target facts.

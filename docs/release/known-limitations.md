@@ -1,5 +1,12 @@
 # Known Release Limitations
 
+## v1.0.0 — General Availability candidate
+
+- Current [supported capabilities](../supported-capabilities.md) distinguish ordinary, isolated/private, CI and read-only scheduling. Earlier version notes below are historical. The final local and publication decisions, exact revision and any unverified mandatory external gates are recorded in [v1.0 release notes](v1.0.0/release-notes.md) and final acceptance. No publication status inferred from local results.
+- Narrow authorized automated visual comparison does not expose protected images or generalize an ordinary reference across incompatible profiles. Protected/CI/recurring file operations remain denied. Automated accessibility is not full certification.
+- Synthetic monitoring is measured observation coverage, not SLA; potential flaky and AI explanations do not change native verdicts. Real external integrations must be verified separately from local protocol fixtures.
+- Security is bounded and role/permission dependent; the final independent review and targeted regression do not establish exhaustive safety certification.
+
 ## v0.9.0 — Continuous Quality candidate
 
 - Deterministic failure groups, potentially-flaky history and monitor observations must never rewrite assertions, CI verdicts or old Runs. Synthetic coverage is not service SLA. Recurring writes remain denied.

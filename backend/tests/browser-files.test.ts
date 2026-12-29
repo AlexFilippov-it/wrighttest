@@ -6,7 +6,7 @@ import {readdir} from 'node:fs/promises';
 import prisma from '../src/prisma';
 import {launchChromium} from '../src/utils/browser';
 import {BrowserFileError,MAX_FIXTURE_BYTES,MAX_DOWNLOAD_BYTES,safeFileName,parseFileFixture,browserDownloadSchema,browserUploadSchema,
- registerBrowserFileFixture,listBrowserFileFixtures,revokeBrowserFileFixture,expireBrowserFileFixtures,createBrowserUploadApproval,assertBrowserFileRunPolicy,
+ browserFileNetworkLaunchArgs,registerBrowserFileFixture,listBrowserFileFixtures,revokeBrowserFileFixture,expireBrowserFileFixtures,createBrowserUploadApproval,assertBrowserFileRunPolicy,
  attachBrowserFileRequestGuard,createBrowserFileDirectory,removeBrowserFileDirectory,runBrowserUpload,runBrowserDownload} from '../src/services/browser-files';
 import type {Step} from '../src/types/step';
 const payload=Buffer.from('WrightTest synthetic fixture only\n');
@@ -26,6 +26,9 @@ test('file inputs reject traversal, device names, unsafe type, noncanonical base
 });
 
 test('scoped immutable asset and real ordinary Chromium upload/download, policy denial, metadata and cleanup', {timeout:90000},async t=>{
+ const previousNode=process.env.NODE_ENV,previousFlag=process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK;
+ process.env.NODE_ENV='test';process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK='1';
+ t.after(()=>{if(previousNode===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousNode;if(previousFlag===undefined)delete process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK;else process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK=previousFlag;});
  const user=await prisma.user.create({data:{email:'fixture-'+randomUUID()+'@example.test',passwordHash:'synthetic'}});
  const other=await prisma.user.create({data:{email:'fixture-'+randomUUID()+'@example.test',passwordHash:'synthetic'}});
  const project=await prisma.project.create({data:{name:'Synthetic file fixtures'}});
@@ -70,7 +73,7 @@ test('scoped immutable asset and real ordinary Chromium upload/download, policy 
  assert.equal(uploadCount,0);
  async function withPage(runSteps:Step[],fn:(page:any,policy:any,guard:any)=>Promise<void>,providedApproval?:unknown,signal?:AbortSignal){
   const policy=await assertBrowserFileRunPolicy({...ns,steps:runSteps,approval:providedApproval,protectedRuntime:false});assert(policy);
-  const downloadsPath=await createBrowserFileDirectory();const browser=await launchChromium({downloadsPath});let guard:Awaited<ReturnType<typeof attachBrowserFileRequestGuard>>|undefined;
+  const args=await browserFileNetworkLaunchArgs(policy.origins);const downloadsPath=await createBrowserFileDirectory();const browser=await launchChromium({downloadsPath,args});let guard:Awaited<ReturnType<typeof attachBrowserFileRequestGuard>>|undefined;
   const context=await browser.newContext({acceptDownloads:true,serviceWorkers:'block'});const page=await context.newPage();
   try{guard=await attachBrowserFileRequestGuard({browser,context,page,policy,downloadsPath,signal});await page.goto(origin+'/');await fn(page,policy,guard);}
   finally{await guard?.dispose();await context.close().catch(()=>undefined);await browser.close();await removeBrowserFileDirectory(downloadsPath);}

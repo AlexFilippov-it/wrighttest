@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 — General Availability candidate
+
+- Consolidates the native testing, AI-assisted authoring, API contracts, visual quality, scoped execution, CI/reporting, monitoring and failure intelligence workflows introduced in v0.5.0–v0.9.0.
+- Focuses on compatibility, confirmed defect fixes, independent security review, clean installation and upgrade/restore, not large new functionality.
+- Adds a unified English [Quick Start](docs/quick-start.md), [capability matrix](docs/supported-capabilities.md) and [Product Tour](docs/product-tour.md).
+
+Read [v1.0.0 release notes](docs/release/v1.0.0/release-notes.md) for final evidence, local/publication acceptance decisions and remaining gates. No publication is implied.
+
 ## 0.9.0 — Continuous Quality local candidate
 
 Candidate scope, pending measured combined acceptance:

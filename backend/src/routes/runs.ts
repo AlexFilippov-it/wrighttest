@@ -37,7 +37,7 @@ const RunSchema = z.object({
 export async function runRoutes(fastify: FastifyInstance) {
   fastify.get<{ Querystring: { ticket?: string } }>('/api/artifacts', async (req, reply) => {
     reply.header('Cache-Control', 'private, no-store').header('Referrer-Policy', 'no-referrer');
-    if (isApiTokenRequest(req) || /^Bearer\s+wt[ms]_/i.test(req.headers.authorization ?? '')) {
+    if (isApiTokenRequest(req) || /^Bearer\s+wt[msc]_/i.test(req.headers.authorization ?? '')) {
       return reply.status(403).send({ error: 'Artifact links are not available to API tokens.' });
     }
     const ticket = verifyArtifactTicket(fastify, req.query.ticket);
@@ -460,7 +460,7 @@ export async function runRoutes(fastify: FastifyInstance) {
       tracePath: _tracePath, environment: _environment, stepsSnapshot: _stepsSnapshot,
       test: _test, screenshots: _screenshots, stepResults: _stepResults,
       dataCaseVariables: _dataCaseVariables, traceUnavailableReason: _traceUnavailableReason,
-      schedule: _schedule,fileUploadApproval:_fileUploadApproval, ...publicRun
+      schedule: _schedule,fileUploadApproval:_fileUploadApproval,definitionBinding:_definitionBinding,dataCaseName:_dataCaseName, ...publicRun
     } = run;
     const screenshotNames = quarantined || !Array.isArray(run.screenshots) ? [] : run.screenshots;
     const blockedArtifacts = run.tracePath || screenshotNames.length
@@ -526,6 +526,7 @@ export async function runRoutes(fastify: FastifyInstance) {
     }
     return {
       ...publicRun,
+      dataCaseName:quarantined||snapshotUnreadable?null:sanitizeRunDiagnostic(run.dataCaseName,secrets),
       error: quarantined || snapshotUnreadable
         ? 'Execution details are unavailable.'
         : sanitizeRunDiagnostic(run.error, secrets),
@@ -584,6 +585,9 @@ export async function runRoutes(fastify: FastifyInstance) {
         runs: {
           select: {
             id: true,
+            testId:true,
+            environmentId:true,
+            environment:{select:{projectId:true}},
             status: true,
             dataCaseName: true,
             dataCaseIndex: true,
@@ -605,19 +609,23 @@ export async function runRoutes(fastify: FastifyInstance) {
     }
 
     const { userId } = getAuthUser(req);
+    let metadataOnly:boolean;
     try {
-      await requireProjectRole(batch.test.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      const access=await requireProjectRole(batch.test.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      metadataOnly=access.member.role==='VIEWER'||isApiTokenRequest(req);
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
 
     const environment = batch.environmentId
-      ? await prisma.environment.findUnique({
-          where: { id: batch.environmentId },
+      ? await prisma.environment.findFirst({
+          where: { id: batch.environmentId,projectId:batch.test.projectId },
           select: { id: true, name: true }
         })
       : null;
 
+    const invalidBatch=Boolean(batch.environmentId&&!environment);
+    reply.header('Cache-Control','private, no-store');
     return {
       id: batch.id,
       status: batch.status,
@@ -627,9 +635,12 @@ export async function runRoutes(fastify: FastifyInstance) {
       failedCases: batch.failedCases,
       startedAt: batch.startedAt,
       finishedAt: batch.finishedAt,
-      test: batch.test,
-      environment,
-      runs: batch.runs
+      test: {...batch.test,name:sanitizeRunDiagnostic(batch.test.name)},
+      environment:environment?{...environment,name:sanitizeRunDiagnostic(environment.name)}:null,
+      runs: batch.runs.filter(run=>run.testId===batch.test.id).map(({testId:_testId,environment:runEnvironment,...run})=>{
+        const quarantined=invalidBatch||Boolean(run.environmentId&&runEnvironment?.projectId!==batch.test.projectId)||run.environmentId!==batch.environmentId;
+        return {...run,environmentId:quarantined?null:run.environmentId,dataCaseName:quarantined?null:sanitizeRunDiagnostic(run.dataCaseName),error:quarantined||metadataOnly?null:sanitizeRunDiagnostic(run.error)};
+      })
     };
   });
 
@@ -641,21 +652,25 @@ export async function runRoutes(fastify: FastifyInstance) {
     if (!test) return reply.status(404).send({ error: 'Test not found' });
 
     const { userId } = getAuthUser(req);
+    let metadataOnly:boolean;
     try {
-      await requireProjectRole(test.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      const access=await requireProjectRole(test.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      metadataOnly=access.member.role==='VIEWER'||isApiTokenRequest(req);
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
 
-    return prisma.testRun.findMany({
+    const rows=await prisma.testRun.findMany({
       where: { testId: req.params.id },
       select: {
         id: true, testId: true, status: true, startedAt: true, finishedAt: true,
         durationMs: true, error: true, currentStep: true, totalSteps: true,
-        environmentId: true, dataCaseName: true, dataCaseIndex: true
+        environmentId: true, environment:{select:{projectId:true}}, dataCaseName: true, dataCaseIndex: true
       },
       orderBy: { startedAt: 'desc' },
       take: 20
     });
+    reply.header('Cache-Control','private, no-store');
+    return rows.map(({environment,...run})=>{const quarantined=Boolean(run.environmentId&&environment?.projectId!==test.projectId);return {...run,environmentId:quarantined?null:run.environmentId,dataCaseName:quarantined?null:sanitizeRunDiagnostic(run.dataCaseName),error:quarantined||metadataOnly?null:sanitizeRunDiagnostic(run.error)};});
   });
 }

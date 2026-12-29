@@ -1,5 +1,5 @@
 
-import {parseExpression} from 'cron-parser';
+import {CronExpressionParser} from 'cron-parser';
 import type {Prisma,Schedule} from '@prisma/client';
 import prisma from '../prisma';
 import {requireProjectRole} from '../utils/project-access';
@@ -15,7 +15,7 @@ export const isRecurringSchedule=(row:{workspaceActivation:unknown})=>{
 function nextOccurrence(row:Schedule,now:Date){
  const parts=row.cron.trim().split(/\s+/).length;
  if(parts!==5&&!(parts===6&&process.env.NODE_ENV==='test'&&process.env.WRIGHTTEST_RECURRING_TEST_SECONDS==='1'))throw deny();
- try{return parseExpression(row.cron,{currentDate:now,tz:row.timezone??'UTC'}).next().toDate();}catch{throw deny();}
+ try{return CronExpressionParser.parse(row.cron,{currentDate:now,tz:row.timezone??'UTC'}).next().toDate();}catch{throw deny();}
 }
 async function approval(tx:Prisma.TransactionClient,row:Schedule,actor:string){
  await requireProjectRole(row.projectId,actor,['OWNER'],tx);

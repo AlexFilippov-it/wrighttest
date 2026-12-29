@@ -1,8 +1,9 @@
+import {sanitizeRunDiagnostic} from '../utils/run-output-privacy';
 import { FastifyInstance } from 'fastify';
 import type { SuiteRunStatus } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '../prisma';
-import { getAuthUser, getProjectAccessStatusCode, requireProjectRole } from '../utils/project-access';
+import { getAuthUser, getProjectAccessStatusCode, isApiTokenRequest, requireProjectRole } from '../utils/project-access';
 import { createSuiteRun, getSafeSuiteRun, normalizeSuiteConfig, validateSuiteConfiguration, cancelSuiteRun, type SuiteExecutionConfig } from '../services/suite-runner';
 
 const SuiteSchema = z.object({
@@ -208,23 +209,20 @@ export async function suiteRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get<{ Params: { projectId: string } }>('/projects/:projectId/suite-runs', async (req, reply) => {
-    const { userId } = getAuthUser(req);
-    try { await requireProjectRole(req.params.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']); }
+    const { userId } = getAuthUser(req);let metadataOnly:boolean;
+    try {const access=await requireProjectRole(req.params.projectId,userId,['OWNER','EDITOR','VIEWER']);metadataOnly=access.member.role==='VIEWER'||isApiTokenRequest(req);}
     catch (error) { return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' }); }
-    return prisma.suiteRun.findMany({
-      where: { projectId: req.params.projectId },
-      orderBy: { createdAt: 'desc' }, take: 50,
-      select: { id: true, suiteId: true, suiteName: true, executionMode: true, status: true, error: true, startedAt: true, finishedAt: true, createdAt: true, environmentId: true }
-    });
+    const rows=await prisma.suiteRun.findMany({where:{projectId:req.params.projectId},orderBy:{createdAt:'desc'},take:50,select:{id:true,suiteId:true,suiteName:true,executionMode:true,status:true,error:true,startedAt:true,finishedAt:true,createdAt:true,environmentId:true,suite:{select:{projectId:true}}}});
+    const envs=await prisma.environment.findMany({where:{projectId:req.params.projectId,id:{in:rows.flatMap(r=>r.environmentId?[r.environmentId]:[])}},select:{id:true}});const allowed=new Set(envs.map(e=>e.id));
+    reply.header('Cache-Control','private, no-store');return rows.map(({suite,...r})=>{const hidden=Boolean(r.environmentId&&!allowed.has(r.environmentId));return {...r,suiteId:suite?.projectId===req.params.projectId?r.suiteId:null,suiteName:sanitizeRunDiagnostic(r.suiteName),environmentId:hidden?null:r.environmentId,error:hidden||metadataOnly?null:sanitizeRunDiagnostic(r.error)};});
   });
 
   fastify.get<{ Params: { id: string } }>('/suite-runs/:id', async (req, reply) => {
-    const run = await getSafeSuiteRun(req.params.id);
-    if (!run) return reply.status(404).send({ error: 'Suite run not found' });
-    const { userId } = getAuthUser(req);
-    try { await requireProjectRole(run.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']); }
-    catch (error) { return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' }); }
-    return run;
+    const identity=await prisma.suiteRun.findUnique({where:{id:req.params.id},select:{projectId:true}});if(!identity)return reply.status(404).send({error:'Suite run not found'});
+    const {userId}=getAuthUser(req);let metadataOnly:boolean;
+    try{const access=await requireProjectRole(identity.projectId,userId,['OWNER','EDITOR','VIEWER']);metadataOnly=access.member.role==='VIEWER'||isApiTokenRequest(req);}catch(error){return reply.status(getProjectAccessStatusCode(error)).send({error:error instanceof Error?error.message:'Forbidden'});}
+    const run=await getSafeSuiteRun(req.params.id,metadataOnly);if(!run||run.projectId!==identity.projectId)return reply.status(404).send({error:'Suite run not found'});
+    reply.header('Cache-Control','private,no-store');return run;
   });
 
   fastify.post<{ Params: { id: string } }>('/suite-runs/:id/cancel', async (req, reply) => {

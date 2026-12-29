@@ -1,6 +1,6 @@
 {
   "name": "wrighttest",
-  "version": "0.9.0",
+  "version": "1.0.0",
   "description": "AI-powered, self-hosted test automation platform built on Playwright",
   "private": true,
   "homepage": "https://wrighttest.com",
@@ -16,7 +16,24 @@
   ],
   "overrides": {
     "@prisma/config": {
-      "deepmerge-ts": "^8.0.2"
+      "deepmerge-ts": "^8.0.2",
+      "effect": "3.22.6"
+    },
+    "cross-spawn": "7.1.2",
+    "recharts": {
+      "es-toolkit": "1.54.0"
+    },
+    "@modelcontextprotocol/sdk": {
+      "hono": "4.13.28"
+    },
+    "bullmq": {
+      "semver": "7.8.6"
+    },
+    "fastify": {
+      "semver": "7.8.6"
+    },
+    "@vitejs/plugin-react": {
+      "vite": "6.4.6"
     }
   },
   "scripts": {
@@ -35,6 +52,7 @@
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
-    "dotenv-cli": "^11.0.0"
+    "dotenv-cli": "^11.0.0",
+    "vite": "6.4.6"
   }
 }

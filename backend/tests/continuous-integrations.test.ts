@@ -64,3 +64,27 @@ test('faithful local HTTP protocol sink: Slack, Telegram, webhook, Jira v3/ADF, 
  const signed=signedWebhook(payload,webhook.signingSecret);assert.notEqual(signed.headers['x-wrighttest-signature'],signedWebhook({...payload,occurrence:3},webhook.signingSecret).headers['x-wrighttest-signature']);
  await assert.rejects(async()=>providerIssuePayload('jira',jira,{title:'invalid',description:'token=private-canary-secret'}));
 });
+
+test('Linear configured project is bound to create receipt and link lookup; partial mutation rate limits are never retryable',async()=>{
+ const projectId='950bd45e-ce30-4207-9cdf-0c55d2980269',wrongProject='bd090640-3c94-4f4e-976b-747c16da5788';
+ const config={...linear,projectId};
+ const issue={id:issueId,identifier:'WTQA-2',url:'https://linear.app/fixture/issue/WTQA-2/synthetic',team:{id:linear.teamId},project:{id:projectId}};
+ const wireFor=(data:unknown,status=200):IntegrationWire=>async request=>{
+  assert.equal(request.url,'https://api.linear.app/graphql');
+  const body=JSON.parse(request.body!);assert.match(body.query,/project\{id\}/);
+  if(body.query.includes('mutation'))assert.equal(body.variables.input.projectId,projectId);
+  return {status,body:JSON.stringify(data),headers:{'retry-after':'6'}};
+ };
+ assert.equal((await createExternalIssue('linear',config,fields,wireFor({data:{issueCreate:{success:true,issue}}}))).status,'CREATED');
+ assert.equal((await lookupExternalIssue('linear',config,issue.identifier,wireFor({data:{issue}}))).status,'LINKED');
+ for(const mismatched of [{...issue,project:{id:wrongProject}},{...issue,project:null},{...issue,project:undefined}]){
+  assert.equal((await createExternalIssue('linear',config,fields,wireFor({data:{issueCreate:{success:true,issue:mismatched}}}))).status,'UNKNOWN');
+  assert.equal((await lookupExternalIssue('linear',config,issue.identifier,wireFor({data:{issue:mismatched}}))).code,'ISSUE_LOOKUP_DESTINATION_DENIED');
+ }
+ const limit={errors:[{extensions:{code:'RATELIMITED'}}]};
+ assert.equal((await createExternalIssue('linear',config,fields,wireFor(limit,429))).status,'RATE_LIMITED');
+ assert.equal((await createExternalIssue('linear',config,fields,wireFor({...limit,data:{issueCreate:null}}))).status,'RATE_LIMITED');
+ for(const httpStatus of [200,429,403])for(const partial of [{success:true},{success:false},{issue:null},{success:true,issue}]){
+  const result=await createExternalIssue('linear',config,fields,wireFor({...limit,data:{issueCreate:partial}},httpStatus));assert.equal(result.status,'UNKNOWN');
+ }
+});

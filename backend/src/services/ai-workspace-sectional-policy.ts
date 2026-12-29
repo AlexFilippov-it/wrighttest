@@ -1,5 +1,5 @@
+import {isBoundedCron} from '../utils/bounded-cron';
 import {z} from 'zod';
-import cron from 'node-cron';
 import type {Step} from '../types/step';
 import {StepSchema} from '../schemas/test.schema';
 import {safeWorkspaceText,WorkspaceError} from './ai-workspace-policy';
@@ -327,7 +327,7 @@ export function validateSectionEnvelope(input:SectionEnvelope,ctx:SectionContext
           m.expectedType!==null&&!['string','number','boolean','json','null'].includes(m.expectedType)))fail('INVALID_DEPENDENCY');
         if(section.kind==='SUITE'&&(!section.suite||!cleaned(section.suite.name,200)||!section.suite.checkIds.length||new Set(section.suite.checkIds).size!==section.suite.checkIds.length))fail('INVALID_SECTION');
         if(section.kind==='SCHEDULE'){
-          const s=section.schedule;if(!s||!cleaned(s.name,200)||s.cron.trim().split(/\s+/).length!==5||!cron.validate(s.cron))fail('INVALID_SECTION');
+          const s=section.schedule;if(!s||!cleaned(s.name,200)||s.cron.trim().split(/\s+/).length!==5||!isBoundedCron(s.cron))fail('INVALID_SECTION');
           try{new Intl.DateTimeFormat('en',{timeZone:s.timezone});}catch{fail('INVALID_SECTION');}
         }
         if(section.kind==='PASSIVE'&&section.passive!==true)fail('INVALID_SECTION');

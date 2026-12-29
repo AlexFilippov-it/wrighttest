@@ -1,4 +1,8 @@
 import {createHash} from 'node:crypto';
+import {lookup} from 'node:dns/promises';
+import ipaddr from 'ipaddr.js';
+import {operatorPrivateTargets,pinPrivateTarget} from './private-execution';
+import {resolveExecutionHttpAddress} from './http-request';
 import {z} from 'zod';
 import {Prisma} from '@prisma/client';
 import type {Step} from '../types/step';
@@ -129,6 +133,42 @@ async function protectedFileOrigins(db:Pick<Prisma.TransactionClient,'privateExe
  const where={projectId_environmentId:ns};
  const [privateConfig,isolation]=await Promise.all([db.privateExecutionConfiguration.findUnique({where,select:{origins:true}}),db.browserIsolationConfiguration.findUnique({where,select:{origins:true,dependencyOrigins:true}})]);
  return new Set([...(privateConfig?.origins??[]),...(isolation?.origins??[]),...(isolation?.dependencyOrigins??[])]);
+}
+// Pin the ordinary file browser before launch. The existing per-request guard
+// still enforces the precise project origins, scope revision and mutation budget.
+// This is not an OS-level isolation boundary; protected runs remain unsupported.
+export async function browserFileNetworkLaunchArgs(origins:readonly string[],resolve:typeof lookup=lookup,env:NodeJS.ProcessEnv=process.env):Promise<string[]> {
+ const pins=new Map<string,string>();
+ const plan=async()=>{
+  if(!origins.length||origins.length>32)throw Error();
+  const targets=operatorPrivateTargets(env);
+  for(const origin of origins){
+   const url=new URL(origin),host=url.hostname.replace(/^\[|\]$/g,'').toLowerCase();
+   if(url.origin!==origin||!['http:','https:'].includes(url.protocol)||!host||host.endsWith('.')||
+      (!ipaddr.isValid(host)&&! /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host)))throw Error();
+   const target=targets.web.find(t=>t.origin===origin);
+   // Test-only loopback is literal, never a DNS alias. Public resolution
+   // rejects all mixed private/local answers before a pin is chosen.
+   const publicResolve=(async (hostname:string)=>{
+    const records=await resolve(hostname,{all:true,verbatim:true});
+    if(records.some(r=>ipaddr.process(r.address).range()!=='unicast'))throw Error();
+    return records;
+   }) as unknown as typeof lookup; // only the all:true overload is used by resolveExecutionHttpAddress
+   const pin=target?await pinPrivateTarget(host,target.addresses,resolve):
+    await resolveExecutionHttpAddress(url,null,publicResolve);
+   const ip=ipaddr.process(pin.address);
+   if(!target&&ip.range()!=='unicast'&&!(host==='127.0.0.1'&&ip.toString()===host&&env.NODE_ENV==='test'&&env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK==='1'))throw Error();
+   const address=ip.toString();
+   if(pins.has(host)&&pins.get(host)!==address)throw Error();
+   pins.set(host,address);
+  }
+  const rules=[...pins].map(([host,address])=>ipaddr.isValid(host)?'EXCLUDE '+(host.includes(':')?'['+host+']':host):'MAP '+host+' '+(ipaddr.parse(address).kind()==='ipv6'?'['+address+']':address));
+  return ['--no-proxy-server','--disable-quic','--disable-background-networking','--force-webrtc-ip-handling-policy=disable_non_proxied_udp','--host-resolver-rules='+[...rules,'MAP * ~NOTFOUND'].join(', ')];
+ };
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ try{return await Promise.race([plan(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error()),5000);})]);}
+ catch{return deny('FILE_NETWORK_DESTINATION_DENIED',403);}
+ finally{clearTimeout(timer);}
 }
 export async function assertBrowserFileScope(policy:BrowserFileRunPolicy,url?:string){
  if(policy.deadlineAt.getTime()<=Date.now())deny('FILE_RUN_TIMEOUT',409);

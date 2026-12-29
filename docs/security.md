@@ -1,12 +1,14 @@
 # Security Guide
 
+Use this as the deployment/permission guide for the v1.0.0 GA candidate. Independent risk-oriented review and actual findings are recorded separately in [Release Notes](release/v1.0.0/release-notes.md). This guide does not itself certify all configurations or approve publication. [Supported capabilities](supported-capabilities.md).
+
 ## Deployment secrets
 
 Set unique `JWT_SECRET`, `ADMIN_PASSWORD`, `POSTGRES_PASSWORD`, and `DATABASE_CREDENTIALS_ENCRYPTION_KEY` before production startup. The database encryption key is 32 bytes represented as 64 hex characters. Do not commit `.env`, include secrets in issue reports, or reuse CI/demo credentials. Configure `WEBHOOK_SECRET` only when webhook triggers are needed; the endpoint fails closed if it is missing or weak.
 
 ## Access control
 
-Project operations enforce role checks in the backend. Security Gate 1 fixed a confirmed IDOR in Check import and added regression coverage: an Owner or Editor can import, while Viewer, cross-project and revoked-member requests are denied before writes. The broader endpoint-by-endpoint API and MCP role matrix is intentionally **PARTIAL** and remains a known coverage limitation; source inventory is not equivalent to runtime testing of every role combination. Do not treat this guide as a full RBAC/IDOR sign-off. Use individual accounts and least privilege. API tokens act as their owning user, are stored hashed, and should be expired and revoked when no longer needed. Do not share administrator tokens with integrations.
+Project operations enforce role checks in the backend. Security Gate 1 fixed a confirmed IDOR in Check import and added regression coverage: an Owner or Editor can import, while Viewer, cross-project and revoked-member requests are denied before writes. The earlier Stage 0 role matrix was PARTIAL; consolidated review must record actual API/MCP authorization coverage and remaining limits. Source inventory is not equivalent to runtime testing of every role combination. Do not treat this guide as a full RBAC/IDOR sign-off. Use individual accounts and least privilege. API tokens act as their owning user, are stored hashed, and should be expired and revoked when no longer needed. Do not share administrator tokens with integrations.
 
 ## Project Security configuration and passive inventory
 
@@ -59,3 +61,11 @@ Do not log API tokens, passwords, cookies, authorization headers or raw sensitiv
 ## Built-in AI Providers (Stage 6)
 
 See [AI Providers](ai-providers.md) for shared provider configuration, confirmation and cancellation, safe execution boundaries, and the synthetic local walkthrough. Existing manual context export and read-only MCP remain separate.
+
+## Native execution, file operations and integration egress
+
+Use separate least-privilege scoped credentials and explicit approvals: ordinary personal MCP token, Security-read token and revision-bound CI execution token are not interchangeable. Revoke expired/unneeded credentials; a current role/scope revision is checked before job execution. For ambiguous mutation outcomes, do not replay blindly. Repeated read-only monitoring requires separate activation, and no recurring file operation or arbitrary mutation is supported. A permission-denied request or unavailable isolated runtime remains error/unknown, not a green Check.
+
+Registered Browser fixtures are bounded synthetic text/CSV/JSON, project/environment scoped; no arbitrary host path, URL, symlink or raw file export. Download assertions verify completed event, permitted filename, size and optional hash; raw body is not retained and MIME not verified unless actually supported. Protected/CI/recurring file operations fail closed; compatible isolated visual comparison returns safe metrics only, not protected PNG. See [file testing](browser-file-testing.md) and [runner matrix](supported-capabilities.md).
+
+Connector configuration is write-only/secret-managed and separately approved by Owner. Use exact operator webhook/SMTP allowlists, provider-specific destinations, pinned addresses, TLS and redirect denial; no arbitrary egress from model text or user-controlled URL. Signed HMAC event identity supports receiver deduplication; timeout after possible delivery is UNKNOWN, not permission to re-send. Review outbound safe payload before manual issue creation; no raw request/response secrets, protected artifacts or private URLs. Real provider services require separate test authorization. See [Integrations](quality-integrations.md).

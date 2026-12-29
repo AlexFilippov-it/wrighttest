@@ -1,169 +1,93 @@
 # WrightTest Product Tour
 
-Selected product screens use a separate synthetic demo project and the real running application. The release captures are 1440 × 900 viewport images, not full-page scroll captures. Results represent the particular demonstrated Checks and observations, not a universal success rate. See [screenshot workflow](screenshot-workflow.md).
+One presentation gallery assembled from actual synthetic local acceptance captures of the workflows built in v0.5.0–v0.9.0. These are not mockups, hosted CI screenshots or proof of final v1.0.0 acceptance. Earlier files and release reports are retained. The final candidate's evidence and decisions are recorded in the [v1.0 release notes](release/v1.0.0/release-notes.md).
 
-## Continuous Quality (v0.9.0 local candidate)
+[Start here](quick-start.md) · [Capability matrix](supported-capabilities.md)
 
-[Failure groups](failure-intelligence.md) · [Synthetic monitoring](synthetic-monitoring.md) · [Approved integrations](quality-integrations.md) · [Runner matrix](continuous-quality.md). Actual English 1440 × 900 screenshots from authorized synthetic local acceptance:
+## AI Workspace: from request to reviewed native Check
 
-![Failure intelligence grouping and comparable prior successful runs, separate environment and revision](release/v0.9.0/screenshots/failure-groups.png)
+![Real model-backed AI Workspace with a search request and actual native test results](release/v0.5.0/screenshots/ai-workspace.png)
 
-*Ten actual native Runs; the three repeated compatible occurrences are distinct from other environment/revision/steps.*
+*A natural-language request is reviewed as typed saved actions; the execution result belongs to actual native Runs.*
 
-![Actual comparable functional outcome timeline showing potentially flaky, two PASS, four FAIL and three transitions](release/v0.9.0/screenshots/potentially-flaky.png)
-
-*Potentially flaky is a transparent diagnostic measure, not a root cause or CI exemption.*
-
-![Monitor unavailable after revoked permission, no next tick, coverage and recovered synthetic incident](release/v0.9.0/screenshots/monitor-incidents.png)
-
-*The final screen shows UNAVAILABLE after explicit scope revocation, with no scheduled next tick. Coverage is one real elapsed scheduler tick; recovery history includes accelerated native acceptance events, not elapsed production uptime. A second complete episode ran under maintenance without additional notification.*
-
-![Two actual local synthetic webhook deliveries, OPEN and RECOVERY, once each](release/v0.9.0/screenshots/alert-deliveries.png)
-
-*Actual local HTTPS HMAC sink received one open and one recovery. Third-party providers remain NOT VERIFIED.*
-
-![Actual GPT-6 Luna issue draft explicitly says nothing was externally sent](release/v0.9.0/screenshots/ai-issue-draft.png)
-
-*Local issue preview only. Jira/Linear adapter verification used isolated protocol fixtures, not a real provider workspace.*
-
-![Actual GPT-6 Luna read-only monitor plan with exact existing Suite and approved synthetic webhook destination](release/v0.9.0/screenshots/ai-monitor-plan.png)
-
-*The monitor draft was created disabled and separately approved by a human; real native scheduler execution then needed no additional model call.*
-
-![Actual native scoped CLI visual assertion FAIL with 238994 of 276000 differing pixels and restricted image evidence](release/v0.9.0/screenshots/protected-visual-ci.png)
-
-*The exact approved baseline detected CSS mismatch; metadata-only protected result, no raw image export or ordinary fallback.*
-
-## Visual Quality (v0.8.0 local candidate)
-
-The new native Browser quality steps support eligible human-approved baseline comparison, automated accessibility audit, registered synthetic upload and verified download events. [Runner capabilities](visual-quality.md) · [Visual regression](visual-regression.md) · [Accessibility](accessibility-testing.md) · [Browser files](browser-file-testing.md). Actual English 1440 × 900 captures from the disposable synthetic candidate:
-
-![Owner approves an actual visual baseline capture with an explicit reason](release/v0.8.0/screenshots/visual-baseline-approval.png)
-
-*Baseline approval is independent of capture; a missing baseline is not a successful comparison.*
-
-![Actual visual regression failure showing the baseline-bound highlighted difference](release/v0.8.0/screenshots/visual-mismatch-diff.png)
-
-*CSS changed 247,653 of 285,600 compared pixels (86.7132%); the heading assertion remained green while the visual assertion failed.*
-
-| Synthetic upload | Download verification |
+| Smart Element Discovery | Evidence-based locator repair |
 |---|---|
-| ![Actual upload file assignment and independent application acceptance assertion passed](release/v0.8.0/screenshots/upload-verification.png) | ![Actual download of 89 bytes with filename/hash matching and MIME not verified](release/v0.8.0/screenshots/download-verification.png) |
+| ![Observed candidates and grounded search locator in Smart Discovery](release/v0.5.0/screenshots/ai-discovery.png) | ![Actual evidence-based selector repair with explicit approval](release/v0.5.0/screenshots/ai-self-healing.png) |
 
-*Only the known fixture was submitted, after explicit approval; the finished download passed independent expected filename/hash assertions. MIME is not verified.*
+*Discovery verifies elements on permitted live pages; repair preserves expected behavior and asks for approval rather than changing assertions. See [AI Workspace](ai-workspace.md).*
 
-![Actual isolated accessibility scan exposes one critical missing-label finding and structured safe rule metadata](release/v0.8.0/screenshots/accessibility-findings.png)
+## API import and repeatable mixed Suites
 
-*The intentional missing label returned the actual axe rule label, critical impact, count 1. The corrected synthetic counterpart passed with zero incomplete results; neither generated raw image evidence.*
+![Real static API import preview with selected operations and required values](release/v0.7.0/screenshots/api-import-preview.png)
 
-![Actual GPT-6 Luna draft with visual mask, accessibility audit, unverified locators and explicit pending approval](release/v0.8.0/screenshots/ai-quality-plan.png)
+*Preview existing definitions as native HTTP Checks without executing imported shell, script, remote references or mutations.*
 
-*The model produced a typed authoring-only draft with an honest unverified locator state, missing-baseline guidance and separate human run requirements. This plan capture is not itself execution evidence.*
-
-![Actual GPT-6 Luna exact download verification insertion, expected fixture filename and hash, before approval](release/v0.8.0/screenshots/ai-quality-insert.png)
-
-*After explicit approval, this single insertion saved the same Check without changing the existing assertions. The same saved Check then passed and repeated natively with baseline comparison, accessibility and actual download filename/hash checks; model count stayed unchanged during execution.*
-
-## Intelligent API Testing (v0.7.0 local candidate)
-
-Actual English 1440 × 900 captures from the authorized synthetic fixture. No hosted CI or simulated success image is shown.
-
-![AI Workspace showing immutable API import preview binding and required ORDER_ID handoff before approval](release/v0.7.0/screenshots/ai-imported-workflow-plan.png)
-
-*GPT-6 Luna proposed native Browser, GET, POST and read-only SQL Checks; the preview and typed handoff require approval. Saving the workflow does not issue endpoint requests.*
-
-![AI Workspace actual mixed Suite run with all four native Checks passed](release/v0.7.0/screenshots/ai-native-mixed-suite-run.png)
-
-*The separately approved native execution passed 4/4 Checks. One model call authored the workflow; the run used no model calls and created exactly one synthetic order.*
-
-![OpenAPI import preview with explicitly selected HTTP 200 response and declared JSON Schema](release/v0.7.0/screenshots/api-import-preview.png)
-
-*Only the selected GET is ready for creation; other operations need explicit configuration. Preview sends no target requests.*
-
-![Run Details showing actual Browser GET observation eligible for draft creation](release/v0.7.0/screenshots/browser-api-observations.png)
-
-*The recorded HTTP status is evidence, not an expected assertion. Query values are not kept; known names can become explicit variables.*
-
-![Native JSON Schema assertion fails on an intentionally invalid synthetic price type](release/v0.7.0/screenshots/api-contract-run-fail.png)
-
-*HTTP 200 alone is insufficient: this response failed its approved type contract. The exact assertion edit separately passed as authoring only, not a silent repair after failure.*
-
-See [API import](api-import.md), [JSON Schema contracts](contract-testing.md), [Browser → API](browser-to-api.md) and [v0.7.0 release notes](release/v0.7.0/release-notes.md).
-
-## Production Workflows (v0.6.0 local candidate)
-
-![Project CI/CD settings with a selected synthetic Environment and Suite, revision-bound token form and CLI command](release/v0.6.0/screenshots/ci-settings.png)
-
-*Configure a saved target and copy the CLI command or CI template. A token is shown only once; the capture does not show a live secret.*
-
-![Private execution settings with exact synthetic origin approvals, a logical SQL connection and revoked test token metadata](release/v0.6.0/screenshots/private-settings.png)
-
-*An operator pin and explicit Owner grant are both required. The fixture targets are synthetic, and the visible token prefixes are revoked metadata only.*
-
-![Private sequential Suite results showing three passed checks and typed variable handoff](release/v0.6.0/screenshots/private-suite-run.png)
-
-*The native Browser, API and SQL Checks passed; typed captured values are not displayed. JUnit and Allure results can be downloaded.*
-
-| Genuine local Allure report — PASS | Genuine local Allure report — FAIL |
+| Actual Schema assertion failure | Browser API metadata and drafts |
 |---|---|
-| ![Allure report with three passed cases, 100 percent](release/v0.6.0/screenshots/allure-pass.png) | ![Allure report with one failed case](release/v0.6.0/screenshots/allure-fail.png) |
+| ![Native Check result showing a real failed contract assertion](release/v0.7.0/screenshots/api-contract-run-fail.png) | ![Actual observed API network metadata and draft workflow](release/v0.7.0/screenshots/browser-api-observations.png) |
 
-These are actual candidate-local synthetic reports generated by Allure, not hosted GitHub/GitLab CI screenshots. See [release acceptance](release/v0.6.0/acceptance.md). The hosted pipeline gates remain part of the pre-publication acceptance.
+![Real GPT-6 Luna-authored mixed saved Suite, four actual native Browser/API/POST/SQL Checks passed](release/v0.7.0/screenshots/ai-native-mixed-suite-run.png)
 
-## AI Workspace
+*The model authored the Suite once, and the separately approved native execution created exactly one synthetic order. It did not call a model on repeat. [API import](api-import.md) · [Contract testing](contract-testing.md) · [Browser to API](browser-to-api.md).*
 
-![AI Workspace showing an English search request, GPT-6 Luna, and a completed four-step Check](release/v0.5.0/screenshots/ai-workspace.png)
+## Visual quality and safe evidence
 
-*The synthetic AppAtlas search request became a native Check: all four steps passed after the verified plan was approved.*
-
-![Smart Element Discovery showing the observed catalog-search test ID and exact API Router heading assertion](release/v0.5.0/screenshots/ai-discovery.png)
-
-*The search control and expected heading were resolved in the separately authorized isolated Browser path. The observation is not a future PASS guarantee.*
-
-![Successful execution of a generated Check with actual step outcomes](release/v0.5.0/screenshots/ai-execution.png)
-
-*The native Run Details shows all four steps passed in the isolated Browser run. Screenshots/traces are omitted for this isolated run by design.*
-
-![Sequential Checkout QA Suite showing Browser, Order API and Order database Checks passed, with ORDER_ID handoff](release/v0.5.0/screenshots/ai-full-workflow.png)
-
-*All three Checks passed in the synthetic checkout Suite. The string ORDER_ID is handed off to API and database Checks; variable values are not displayed.*
-
-![Locator failure diagnosis showing old-price and new-price test IDs, high-confidence hypothesis and explicit repair approval](release/v0.5.0/screenshots/ai-self-healing.png)
-
-*The supported repair proposes changing only the selector from old-price to new-price. The business assertion remains intact and a separately approved rerun verifies the result.*
-
-## Passive Security
-
-![Security Overview showing two known endpoints, 39 of 40 evaluated pairs, five detected findings and zero confirmed](release/v0.5.0/screenshots/security-overview.png)
-
-*The demo shows two observed endpoints, 39/40 evaluated endpoint/rule pairs, five detected findings and zero confirmed. Passive findings are not automatically confirmed vulnerabilities.*
-
-![Security Endpoints catalog listing two observed GET methods and normalized paths linked to an ordinary mixed Check](release/v0.5.0/screenshots/security-endpoints.png)
-
-*Inspect endpoint inventory derived from ordinary Checks and manually maintained catalog records.*
-
-![Completed GPT-6 Luna Security analysis for two selected endpoints with passive evidence-based review guidance](release/v0.5.0/screenshots/security-ai-analysis.png)
-
-*Select scoped saved evidence, review model suggestions and separately confirm eligible offline rules.*
-
-## AI Providers
-
-![System AI Providers showing a configured GPT-6 Luna default with the key marked stored and encrypted, not revealed](release/v0.5.0/screenshots/ai-providers.png)
-
-*Configure a saved provider and default model with administrator access. No key is exposed in the provider table.*
-
-## Existing workflows
-
-These previously captured synthetic screens show the manual workflow that remains available independently of AI:
-
-| Dashboard | Check Editor |
+| Human baseline approval | Actual visual mismatch |
 |---|---|
-| ![Dashboard with synthetic demo run history](release/screenshots/dashboard.png) | ![Visual Check Editor with ordered steps and an assertion](release/screenshots/check-editor.png) |
+| ![Explicit reason dialog for Owner baseline approval of actual synthetic capture](release/v0.8.0/screenshots/visual-baseline-approval.png) | ![Actual ordinary visual regression mismatch and red difference image](release/v0.8.0/screenshots/visual-mismatch-diff.png) |
 
-| Suites | Run Results |
+![Actual protected scoped native CLI visual assertion failed, showing numeric differences and restricted image evidence](release/v0.9.0/screenshots/protected-visual-ci.png)
+
+*The ordinary comparison captured a real baseline and highlighted change. The later eligible isolated CLI test reported 238,994 of 276,000 pixels different, without exporting a protected PNG or switching to the ordinary runner.*
+
+| Accessibility | Browser upload and download |
 |---|---|
-| ![Reusable suite of synthetic Checks](release/screenshots/suites.png) | ![Completed Check results and trace availability](release/screenshots/run-results.png) |
+| ![Actual isolated accessibility missing-label violation with critical impact](release/v0.8.0/screenshots/accessibility-findings.png) | ![Actual downloaded 89-byte specification verified filename and SHA-256](release/v0.8.0/screenshots/download-verification.png) |
 
-[Playwright project export](export_project.png) · [Project access roles](roles.png) · [Interface localization](release/screenshots/localization.png)
+*Automated accessibility is not certification. File actions remain ordinary direct-human-only; [upload evidence](release/v0.8.0/screenshots/upload-verification.png) records a separately approved synthetic mutation. [Visual Quality](visual-regression.md) · [Accessibility](accessibility-testing.md) · [Files](browser-file-testing.md).*
 
-[AI Workspace guide](ai-workspace.md) · [Passive Security Analysis guide](security-analysis.md) · [User guide](user-guide.md)
+## CI/CD and approved private execution
+
+![Project CI/CD settings, exact synthetic target and scoped credential form](release/v0.6.0/screenshots/ci-settings.png)
+
+![Actual saved private sequential Suite with Browser, HTTP and SQL checks passed](release/v0.6.0/screenshots/private-suite-run.png)
+
+| Native Allure PASS | Native Allure FAIL |
+|---|---|
+| ![Genuine generated Allure report showing passing native synthetic cases](release/v0.6.0/screenshots/allure-pass.png) | ![Genuine generated Allure report with an intentional failed assertion](release/v0.6.0/screenshots/allure-fail.png) |
+
+*These actual local native Allure results are not GitHub or GitLab pipeline evidence. [CI/CD](ci-execution.md) · [Private environments](private-environments.md).*
+
+## Continuous Quality: failure investigation and monitoring
+
+![Failure groups show separation by comparable revision, environment and step with prior PASS evidence](release/v0.9.0/screenshots/failure-groups.png)
+
+![Potentially-flaky history with two PASS, four FAIL and three transitions](release/v0.9.0/screenshots/potentially-flaky.png)
+
+*A comparable history suggests instability; it is not proof of the root cause or permission to change the original failure.*
+
+![Actual monitor after explicit scope revocation, state unavailable and no planned tick, with observed coverage and recovered incident history](release/v0.9.0/screenshots/monitor-incidents.png)
+
+*This technical v0.9 capture shows one actual elapsed wall-clock tick (1/1 completed and passed) and accelerated native recovery history. Revoked permission correctly stopped further requests. Observed coverage is not service SLA.*
+
+![Actual local synthetic webhook alert delivery history: one open and one recovery, delivered once each](release/v0.9.0/screenshots/alert-deliveries.png)
+
+*Actual HTTPS HMAC delivery to a local synthetic sink; not a real third-party provider.*
+
+| AI diagnosis and issue draft | AI monitor preparation |
+|---|---|
+| ![Real GPT-6 Luna prepared a local issue draft without sending externally](release/v0.9.0/screenshots/ai-issue-draft.png) | ![Real GPT-6 Luna exact read-only Suite monitor draft pending explicit confirmation](release/v0.9.0/screenshots/ai-monitor-plan.png) |
+
+*Human approval is separate for activating monitoring or creating an external issue. Jira/Linear adapter fixture verification is not a real provider issue creation. [Failure Intelligence](failure-intelligence.md) · [Monitoring](synthetic-monitoring.md) · [Integrations](quality-integrations.md).*
+
+## Passive Security and visual editor
+
+| Passive Security | Native Check editor |
+|---|---|
+| ![Actual local Security dashboard with scoped passive findings and zero confirmed](release/v0.5.0/screenshots/security-overview.png) | ![Manual Check editor with saved ordered steps](release/screenshots/check-editor.png) |
+
+*Passive observations from ordinary authorized tests, not active scanning or confirmed vulnerability claims. The visual editor remains available without AI. [Security guide](security.md) · [User guide](user-guide.md).*
+
+## Earlier release evidence
+
+All original capture files are preserved at their existing paths. For exact earlier release scope and measured run evidence see [v0.5.0](release/v0.5.0/release-notes.md), [v0.6.0](release/v0.6.0/acceptance.md), [v0.7.0](release/v0.7.0/acceptance.md), [v0.8.0](release/v0.8.0/acceptance.md), [v0.9.0](release/v0.9.0/acceptance.md).

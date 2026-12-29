@@ -13,7 +13,7 @@ export function safeDiagnosticText(value: string) {
       try { name = decodeURIComponent(key); } catch { /* malformed input remains data */ }
       return SENSITIVE.test(name) || SECRET_NAME.test(name) ? `${separator}${key}=${MARKER}` : original;
     })
-    .replace(/\b(?:wtm|wts)_[a-zA-Z0-9_-]{20,}\b/g, MARKER)
+    .replace(/wt[msc]_[a-zA-Z0-9_-]{20,}/g, MARKER)
     .replace(/\b(Bearer|Basic) [a-zA-Z0-9._+/=-]{6,}/gi, '$1 ' + MARKER)
     .replace(/(\b(?:set-cookie|cookie|authorization|proxy-authorization)\s*:\s*)[^\r\n]+/gi, '$1' + MARKER);
 }

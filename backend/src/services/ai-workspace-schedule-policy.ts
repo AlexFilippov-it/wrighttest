@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {parseExpression} from 'cron-parser';
+import {CronExpressionParser} from 'cron-parser';
 import {genericDigest} from './ai-workspace-generic-policy';
 
 const digest=z.string().regex(/^[a-f0-9]{64}$/);
@@ -34,7 +34,7 @@ export function isolatedScheduleFixture(env:NodeJS.ProcessEnv=process.env){
 export function nextOneShotOccurrence(cron:string,timezone:string,now:Date){
   try{
     if(cron.trim().split(/\s+/).length!==5||!timezone)return null;
-    const tick=parseExpression(cron,{currentDate:now,tz:timezone}).next().toDate();
+    const tick=CronExpressionParser.parse(cron,{currentDate:now,tz:timezone}).next().toDate();
     const delta=tick.getTime()-now.getTime();
     if(delta<=0||delta>10*60_000)return null;
     return {nextRunAt:tick.toISOString(),expiresAt:new Date(tick.getTime()+20_000).toISOString()};

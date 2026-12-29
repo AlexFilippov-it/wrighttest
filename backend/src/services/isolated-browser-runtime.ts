@@ -9,6 +9,7 @@ import ipaddr from 'ipaddr.js';
 import { chromium, type Browser,type Page,type ElementHandle,type Locator } from 'playwright';
 import type {IsolatedVisualReference,IsolatedVisualMetrics} from './visual-types';
 import {composeBrowserAvailable,launchComposeBrowser} from './isolated-browser-compose';
+import {IsolatedBrowserLaunchError} from './isolated-browser-lifecycle';
 
 const exec = promisify(execFile);
 const IMAGE = 'wrighttest-isolated-browser:1.61.0-v2';
@@ -130,15 +131,16 @@ async function startControlRelay(name:string,port:string) {
  * approved destinations. No automatic alternate execution path exists.
  */
 export async function launchIsolatedBrowser(options:IsolatedBrowserOptions):Promise<IsolatedBrowser>{
-  if(!isolatedBrowserAvailable()||options.signal?.aborted)throw error();
+  if(!isolatedBrowserAvailable()||options.signal?.aborted)throw new IsolatedBrowserLaunchError('UNAVAILABLE',true);
   const deadline=options.deadlineAt.getTime();
   if(!Number.isSafeInteger(deadline)||deadline-Date.now()<2000||deadline-Date.now()>900000||
-    !Number.isSafeInteger(options.requestBudget)||options.requestBudget<1||options.requestBudget>10000)throw error();
-  if(options.privatePins?.length&&process.env.WRIGHTTEST_ISOLATED_BROWSER_RUNTIME!=='compose')throw error();
+    !Number.isSafeInteger(options.requestBudget)||options.requestBudget<1||options.requestBudget>10000)throw new IsolatedBrowserLaunchError('POLICY',true);
+  if(options.privatePins?.length&&process.env.WRIGHTTEST_ISOLATED_BROWSER_RUNTIME!=='compose')throw new IsolatedBrowserLaunchError('POLICY',true);
   if(process.env.WRIGHTTEST_ISOLATED_BROWSER_RUNTIME==='compose'){
+    let pins:Pin[];
+    try{
     const fixture=process.env.WT_COMPOSE_TEST_ORIGINS;
     if(fixture&&process.env.NODE_ENV!=='test')throw error();
-    let pins:Pin[];
     if(fixture){
       const allowed=new Set(fixture.split(','));
       if(!options.origins.length||options.origins.length>64||new Set(options.origins).size!==options.origins.length)throw error();
@@ -148,6 +150,10 @@ export async function launchIsolatedBrowser(options:IsolatedBrowserOptions):Prom
       const publicOrigins=options.origins.filter(o=>!priv.some(p=>p.origin===o));
       pins=[...priv,...(publicOrigins.length?await pinOrigins(publicOrigins):[])];
     }else pins=await pinOrigins(options.origins);
+    }catch{throw new IsolatedBrowserLaunchError('POLICY',true);}
+    // Do not classify an unknown post-submit launch exception as a verified
+    // pre-launch policy error. Worker retains its lease unless the runtime
+    // explicitly proves cleanup.
     return launchComposeBrowser(options,pins);
   }
   const id=randomUUID().replace(/-/g,'');
@@ -235,5 +241,5 @@ export async function launchIsolatedBrowser(options:IsolatedBrowserOptions):Prom
     browser.on('disconnected',()=>{void close().catch(()=>{});});
     if(options.signal?.aborted)throw error();
     return {browser,close};
-  }catch{await close();throw error(stage);}
+  }catch{let verified=false;try{await close();verified=true;}catch{/* Keep the project fence on uncertain cleanup. */}throw new IsolatedBrowserLaunchError('HOST_RUNTIME',verified);}
 }

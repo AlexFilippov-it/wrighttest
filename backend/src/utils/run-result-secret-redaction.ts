@@ -8,6 +8,8 @@ const MAX_LITERAL_CHARS = 65_536;
 const MAX_DEPTH = 64;
 const MAX_NODES = 20_000;
 const MAX_TEXT_CHARS = 262_144;
+// All WrightTest bearer profiles have 32 random bytes encoded as 43 base64url chars.
+const TOKEN_LITERAL = /wt[msc]_[A-Za-z0-9_-]{43}/g;
 const MASKS = ['••••••', '[REDACTED]', '<hidden>'];
 
 function object(value: unknown): Record<string, unknown> | undefined {
@@ -41,6 +43,7 @@ export class RunResultSecretRedactor {
     for (const source of [snapshot.projectVariables, snapshot.environmentVariables, snapshot.testDataVariables, snapshot.runInputs]) {
       for (const [name, value] of Object.entries(source ?? {})) {
         if (names.has(name) || isSecretVariableName(name) || /session[_-]?id/i.test(name)) this.observe(value);
+        this.observeTokenLiterals(value);
       }
     }
   }
@@ -83,8 +86,24 @@ export class RunResultSecretRedactor {
     collect(value, 0);
   }
 
+  /** Scan only already captured values/structured diagnostics for exact token
+   * shapes. Bounded failure is conservative; no DOM, network or filesystem reads. */
+  observeTokenLiterals(value: unknown): void {
+    let nodes=0;
+    const visit=(item:unknown,depth:number)=>{
+      if(this.incomplete)return;
+      if(++nodes>MAX_NODES||depth>MAX_DEPTH){this.incomplete=true;return;}
+      if(typeof item==='string'){
+        if(item.length>MAX_TEXT_CHARS){this.incomplete=true;return;}
+        for(const match of item.matchAll(TOKEN_LITERAL))this.observe(match[0]);
+      }else if(Array.isArray(item)){for(const child of item)visit(child,depth+1);}
+      else for(const [key,child] of Object.entries(object(item)??{})){visit(key,depth+1);visit(child,depth+1);}
+    };
+    visit(value,0);
+  }
+
   observeRuntime(entries: readonly Pick<VariableEntry, 'secret' | 'value'>[]): void {
-    for (const entry of entries) if (entry.secret) this.observe(entry.value);
+    for (const entry of entries) {if(entry.secret)this.observe(entry.value);this.observeTokenLiterals(entry.value);}
   }
 
   /** Use only actually loaded/captured browser storage, never request metadata. */
@@ -120,6 +139,7 @@ export class RunResultSecretRedactor {
   }
 
   text(value: string): string {
+    this.observeTokenLiterals(value);
     if (!this.literals.size && !this.incomplete) return value;
     const matcher = this.matcher();
     if (this.incomplete || value.length > MAX_TEXT_CHARS) return '';
@@ -146,6 +166,7 @@ export class RunResultSecretRedactor {
 
   /** Mark literal aliases on the copy used by downstream Suite steps. */
   handoffEntries(entries: VariableEntry[]): VariableEntry[] {
+    this.observeRuntime(entries);
     if (!this.literals.size && !this.incomplete) return entries;
     return entries.map((entry) => !entry.secret && this.consistsOfKnownData(entry.value)
       ? { ...entry, secret: true } : entry);
@@ -156,6 +177,7 @@ export class RunResultSecretRedactor {
    * status codes, counts, timings, artifact references and enums intact.
    */
   stepResults<T extends object>(steps: T[]): T[] {
+    this.observeTokenLiterals(steps);
     if (!this.literals.size && !this.incomplete) return steps;
     const cleanText = (value: unknown) => typeof value === 'string' ? this.text(value) : value;
     const cleanCapture = (value: unknown) => {

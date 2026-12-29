@@ -77,7 +77,7 @@ function addressRange(address: string) {
   return ipaddr.process(address).range();
 }
 
-async function resolveAllowedAddress(hostname: string, publicOnly=false) {
+async function resolveAllowedAddress(hostname: string, publicOnly=false, resolve:typeof lookup=lookup) {
   const host = hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new HttpRequestError('The request target resolves to a local network and is blocked.', 'HTTP_SECURITY');
@@ -86,7 +86,7 @@ async function resolveAllowedAddress(hostname: string, publicOnly=false) {
   if (hardBlockedHosts.has(host)) throw new HttpRequestError('Cloud metadata endpoints are blocked.', 'HTTP_SECURITY');
   const records = ipaddr.isValid(host)
     ? [{ address: host, family: ipaddr.parse(host).kind() === 'ipv4' ? 4 : 6 }]
-    : await lookup(host, { all: true, verbatim: true }).catch(() => {
+    : await resolve(host, { all: true, verbatim: true }).catch(() => {
         throw new HttpRequestError('DNS lookup failed for the request host.', 'HTTP_NETWORK');
       });
   const trustedHosts = new Set((process.env.WRIGHTTEST_HTTP_ALLOWED_HOSTS ?? '').split(',').map((item) => item.trim().toLowerCase()).filter(Boolean));
@@ -95,6 +95,10 @@ async function resolveAllowedAddress(hostname: string, publicOnly=false) {
   const hardBlockedRanges = new Set(['loopback', 'linkLocal', 'unspecified', 'broadcast', 'multicast', 'carrierGradeNat', 'reserved']);
   if (!records.length || records.some(({ address }) => {
     const range = addressRange(address);
+    // Cloud platform virtual addresses may be classified as unicast. Deny
+    // every resolved answer, including IPv4-mapped IPv6 aliases, not just the
+    // original hostname. The explicit test loopback allowance cannot override it.
+    if (range !== false && hardBlockedHosts.has(ipaddr.process(address).toString())) return true;
     if (range === false || (hardBlockedRanges.has(range) && !(allowLoopbackInTests && range === 'loopback'))) return true;
     if (range === 'unicast') return false;
     return !((trustedPrivateHost && ['private', 'uniqueLocal'].includes(range)) || (allowLoopbackInTests && range === 'loopback'));
@@ -104,10 +108,10 @@ async function resolveAllowedAddress(hostname: string, publicOnly=false) {
   return records[0];
 }
 
-export async function resolveExecutionHttpAddress(url:URL,grant?:PrivateGrant|null):Promise<ResolvedAddress>{
+export async function resolveExecutionHttpAddress(url:URL,grant?:PrivateGrant|null,resolve:typeof lookup=lookup):Promise<ResolvedAddress>{
  const target=grant?.web.find(t=>t.origin===url.origin);
- if(target)return pinPrivateTarget(url.hostname,target.addresses);
- return resolveAllowedAddress(url.hostname,true);
+ if(target)return pinPrivateTarget(url.hostname,target.addresses,resolve);
+ return resolveAllowedAddress(url.hostname,true,resolve);
 }
 export function createPinnedAddressLookup(address: ResolvedAddress): NonNullable<RequestOptions['lookup']> {
   return (_hostname, options, callback) => {

@@ -15,7 +15,7 @@ const dynamicId=/^(?:e\d+|ref-?\d+|(?:react|radix|headlessui|mui|ember|reka|mant
 export function safeSmartText(value:unknown):value is string {
  return typeof value==='string'&&value.length>0&&value.length<=120&&value.trim()===value&&
    !/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069{}<>\\]/u.test(value)&&!sensitive.test(value)&&
-   !/https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?\d[\s().-]*){10,}|\b(?:wts_|wtm_|sk-)[A-Za-z0-9_-]{10,}|\b[A-Fa-f0-9]{24,}\b|\b[A-Za-z0-9_-]{36,}\b|\b(?:ignore (?:previous|all)|system prompt|developer message)\b|игнорируй (?:предыдущ|все)/iu.test(value);
+   !/https?:\/\/|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:\+?\d[\s().-]*){10,}|(?:wt[msc]_|\bsk-)[A-Za-z0-9_-]{10,}|\b[A-Fa-f0-9]{24,}\b|\b[A-Za-z0-9_-]{36,}\b|\b(?:ignore (?:previous|all)|system prompt|developer message)\b|игнорируй (?:предыдущ|все)/iu.test(value);
 }
 export function safeSmartIdentifier(value:unknown):value is string {
  return safeSmartText(value)&&value.length<=64&&/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(value)&&

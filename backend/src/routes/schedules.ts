@@ -1,5 +1,6 @@
-import cron from 'node-cron';
-import { parseExpression } from 'cron-parser';
+import { sanitizeRunDiagnostic } from '../utils/run-output-privacy';
+import {isBoundedCron} from '../utils/bounded-cron';
+import { CronExpressionParser } from 'cron-parser';
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import prisma from '../prisma';
@@ -13,7 +14,7 @@ import {activateGenericSchedule,makeGenericSchedulePreview,revokeGenericSchedule
 
 const ScheduleSchema = z.object({
   name: z.string().min(1).max(100),
-  cron: z.string().min(1),
+  cron: z.string().min(1).max(256),
   suiteId: z.string().optional(),
   testId: z.string().optional(),
   environmentId: z.string().optional(),
@@ -24,7 +25,7 @@ const ScheduleSchema = z.object({
 
 const UpdateScheduleSchema = z.object({
   name: z.string().min(1).max(100).optional(),
-  cron: z.string().min(1).optional(),
+  cron: z.string().min(1).max(256).optional(),
   timezone: z.string().min(1).max(100).optional(),
   suiteId: z.string().optional().nullable(),
   testId: z.string().optional().nullable(),
@@ -105,7 +106,8 @@ function groupRunsByTick(runs: Array<{
 
 function getNextRunAt(cronExpression: string, referenceDate: Date, timezone?:string|null) {
   try {
-    const interval = parseExpression(cronExpression, {
+    if (!isBoundedCron(cronExpression)) return null;
+    const interval = CronExpressionParser.parse(cronExpression, {
       currentDate: referenceDate, ...(timezone?{tz:timezone}:{})
     });
     return interval.next().toDate();
@@ -177,7 +179,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
   }>('/schedules/:id/history', async (req, reply) => {
     const schedule = await prisma.schedule.findUnique({
       where: { id: req.params.id },
-      include: { suite: true }
+      include: { suite: {select:{id:true,name:true,projectId:true}},test:{select:{id:true,projectId:true}} }
     });
 
     if (!schedule) {
@@ -185,41 +187,42 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
     }
 
     const { userId } = getAuthUser(req);
+    let metadataOnly:boolean;
     try {
-      await requireProjectRole(schedule.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      const access=await requireProjectRole(schedule.projectId, userId, ['OWNER', 'EDITOR', 'VIEWER']);
+      metadataOnly=access.member.role==='VIEWER'||isApiTokenRequest(req);
     } catch (error) {
       return reply.status(getProjectAccessStatusCode(error)).send({ error: error instanceof Error ? error.message : 'Forbidden' });
     }
 
-    const page = Math.max(1, Number(req.query.page ?? 1));
-    const limit = Math.max(1, Number(req.query.limit ?? 20));
+    const page = Math.max(1, Math.min(10000, Math.trunc(Number(req.query.page ?? 1))||1));
+    const limit = Math.max(1, Math.min(100, Math.trunc(Number(req.query.limit ?? 20))||20));
     const skip = (page - 1) * limit;
 
     const runs = await prisma.testRun.findMany({
-      where: { scheduleId: schedule.id },
-      include: {
-        test: { select: { name: true } }
-      },
+      where: { scheduleId: schedule.id,test:{projectId:schedule.projectId} },
+      select: {id:true,status:true,startedAt:true,durationMs:true,error:true,environmentId:true,environment:{select:{projectId:true}},test:{select:{name:true}}},
       orderBy: { startedAt: 'desc' },
       skip,
       take: limit
     });
 
     const total = await prisma.testRun.count({
-      where: { scheduleId: schedule.id }
+      where: { scheduleId: schedule.id,test:{projectId:schedule.projectId} }
     });
 
+    reply.header('Cache-Control','private, no-store');
     return {
       schedule: {
         id: schedule.id,
-        name: schedule.name,
+        name: sanitizeRunDiagnostic(schedule.name),
         cron: schedule.cron,
         timezone: schedule.timezone,
         projectId: schedule.projectId,
-        target: schedule.suite?.name ?? schedule.testId,
+        target: schedule.suite?.projectId===schedule.projectId?sanitizeRunDiagnostic(schedule.suite.name):schedule.test?.projectId===schedule.projectId?schedule.test.id:null,
         lastRunAt: schedule.lastRunAt
       },
-      batches: groupRunsByTick(runs),
+      batches: groupRunsByTick(runs.map(run=>({...run,test:{name:sanitizeRunDiagnostic(run.test.name) as string},error:metadataOnly||Boolean(run.environmentId&&run.environment?.projectId!==schedule.projectId)||run.environmentId!==schedule.environmentId?null:sanitizeRunDiagnostic(run.error) as string|null}))),
       pagination: {
         total,
         page,
@@ -235,7 +238,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: result.error.flatten() });
     }
 
-    if (!cron.validate(result.data.cron)) {
+    if (!isBoundedCron(result.data.cron)) {
       return reply.status(400).send({ error: 'Invalid cron expression' });
     }
 
@@ -337,7 +340,7 @@ export async function scheduleRoutes(fastify: FastifyInstance) {
       enabled: result.data.enabled ?? current.enabled
     };
 
-    if (!cron.validate(next.cron)) {
+    if (!isBoundedCron(next.cron)) {
       return reply.status(400).send({ error: 'Invalid cron expression' });
     }
 

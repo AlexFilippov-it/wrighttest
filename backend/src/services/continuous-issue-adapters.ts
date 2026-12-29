@@ -29,7 +29,7 @@ export function providerIssuePayload(provider:IssueProvider,config:unknown,field
   for(const value of Object.values(c.requiredFields??{}))if(typeof value==='string'&&!safeIssueText(value,500)||value&&typeof value==='object'&&!Array.isArray(value)&&'value'in value&&!safeIssueText(value.value,100))throw new IntegrationError('ISSUE_PAYLOAD_UNSAFE');
   return {fields:{project:{key:c.projectKey},issuetype:{id:c.issueTypeId},summary:fields.title,description:adf(fields.description),...c.requiredFields}};
  }
- const c=LinearConfig.parse(config);return {query:'mutation WrightTestIssueCreate($input:IssueCreateInput!){issueCreate(input:$input){success issue{id identifier url team{id}}}}',variables:{input:{title:fields.title,description:fields.description,teamId:c.teamId,...(c.projectId?{projectId:c.projectId}:{})}}};
+ const c=LinearConfig.parse(config);return {query:'mutation WrightTestIssueCreate($input:IssueCreateInput!){issueCreate(input:$input){success issue{id identifier url team{id} project{id}}}}',variables:{input:{title:fields.title,description:fields.description,teamId:c.teamId,...(c.projectId?{projectId:c.projectId}:{})}}};
 }
 async function jiraMetadata(c:z.infer<typeof JiraConfig>,fields:Record<string,unknown>,wire:IntegrationWire):Promise<IssueResult|null>{
  const map=new Map<string,any>();let startAt=0,total=1;
@@ -54,15 +54,21 @@ async function jiraMetadata(c:z.infer<typeof JiraConfig>,fields:Record<string,un
  return null;
 }
 function linearResult(reply:WireReply,c:z.infer<typeof LinearConfig>,lookup=false):IssueResult{
- const bad=classify(reply,!lookup);if(bad)return bad;const data=json(reply);
+ const data=json(reply);
+ // A non-null mutation result, even if success is false or the issue fields
+ // are missing, is partial execution evidence. Never classify that as safe
+ // to retry on a GraphQL error or a contradictory HTTP status.
+ const partialMutation=!lookup&&data?.data?.issueCreate!=null;
+ if(partialMutation&&(reply.status!==200||Array.isArray(data.errors)&&data.errors.length))return unknown;
+ const bad=classify(reply,!lookup);if(bad)return bad;
  if(reply.status!==200||!data)return lookup?fail('ISSUE_LOOKUP_INVALID'):unknown;
  if(Array.isArray(data.errors)&&data.errors.length){
-  if(data.errors.every((e:any)=>e?.extensions?.code==='RATELIMITED')&&!data.data?.issueCreate?.issue)return {status:'RATE_LIMITED',code:'RATE_LIMITED',retryAfterAt:new Date(Date.now()+retryAfter(reply))};
+  if(data.errors.every((e:any)=>e?.extensions?.code==='RATELIMITED')&&(lookup||!partialMutation))return {status:'RATE_LIMITED',code:'RATE_LIMITED',retryAfterAt:new Date(Date.now()+retryAfter(reply))};
   // Partial GraphQL data + errors can conceal a successful mutation.
   return lookup?fail('ISSUE_LOOKUP_REJECTED'):unknown;
  }
  const result=lookup?data.data?.issue:data.data?.issueCreate?.issue;
- if(!result||!lookup&&data.data?.issueCreate?.success!==true||!z.uuid().safeParse(result.id).success||!linearKey.safeParse(result.identifier).success||result.team?.id!==c.teamId)return lookup?fail('ISSUE_LOOKUP_DESTINATION_DENIED'):unknown;
+ if(!result||!lookup&&data.data?.issueCreate?.success!==true||!z.uuid().safeParse(result.id).success||!linearKey.safeParse(result.identifier).success||result.team?.id!==c.teamId||(c.projectId!==undefined&&result.project?.id!==c.projectId))return lookup?fail('ISSUE_LOOKUP_DESTINATION_DENIED'):unknown;
  let url:URL;try{url=new URL(result.url);if(url.origin!=='https://linear.app'||url.username||url.password||url.search||url.hash||!/^\/[A-Za-z0-9_-]+\/issue\/[A-Z0-9_-]+(?:\/[A-Za-z0-9_-]+)?$/.test(url.pathname)||url.pathname.split('/')[3]!==result.identifier)throw Error();}catch{return lookup?fail('ISSUE_LOOKUP_INVALID'):unknown;}
  return {status:lookup?'LINKED':'CREATED',code:lookup?'ISSUE_LINKED':'ISSUE_CREATED',externalId:result.id,externalKey:result.identifier,externalUrl:url.href};
 }
@@ -94,7 +100,7 @@ export async function lookupExternalIssue(provider:IssueProvider,config:unknown,
    return {status:'LINKED',code:'ISSUE_LINKED',externalId:row.id,externalKey:row.key,externalUrl:jira.siteUrl+'/browse/'+row.key};
   }
   const linear=LinearConfig.parse(c);if(externalId.startsWith('https://')){try{const u=new URL(externalId);const match=/^\/[A-Za-z0-9_-]+\/issue\/([A-Z0-9_-]+)(?:\/[A-Za-z0-9_-]+)?$/.exec(u.pathname);if(u.origin!=='https://linear.app'||u.username||u.password||u.search||u.hash||!match)throw Error();externalId=match[1];}catch{return fail('ISSUE_ID_INVALID');}}if(!z.uuid().safeParse(externalId).success&&!linearKey.safeParse(externalId).success)return fail('ISSUE_ID_INVALID');
-  const req:WireRequest={url:'https://api.linear.app/graphql',method:'POST',headers:linearHeaders(linear),body:JSON.stringify({query:'query WrightTestIssueLookup($id:String!){issue(id:$id){id identifier url team{id}}}',variables:{id:externalId}})};
+  const req:WireRequest={url:'https://api.linear.app/graphql',method:'POST',headers:linearHeaders(linear),body:JSON.stringify({query:'query WrightTestIssueLookup($id:String!){issue(id:$id){id identifier url team{id} project{id}}}',variables:{id:externalId}})};
   return linearResult(await wire(req),linear,true);
  }catch(e){return fail(e instanceof IntegrationError?e.code:'ISSUE_LOOKUP_UNAVAILABLE');}
 }

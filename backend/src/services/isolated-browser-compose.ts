@@ -3,6 +3,7 @@ import {lstatSync} from 'node:fs';
 import net from 'node:net';
 import {chromium,type Browser} from 'playwright';
 import type {IsolatedBrowser,IsolatedBrowserOptions,IsolatedVisualCompare} from './isolated-browser-runtime';
+import {IsolatedBrowserLaunchError,closeIsolationContacts,type IsolatedLaunchStage} from './isolated-browser-lifecycle';
 
 type Pin={origin:string;address:string};
 const GATEWAY='/run/wt-gateway-control/control.sock';
@@ -29,18 +30,18 @@ function closeLease(socket:net.Socket|undefined):Promise<void>{if(!socket)return
  const done=(ok:boolean)=>{clearTimeout(timer);socket.removeListener('data',onData);socket.removeListener('end',onEnd);socket.removeListener('close',onClose);socket.destroy();ok?resolve():reject(error());};socket.on('data',onData);socket.once('end',onEnd);socket.once('close',onClose);socket.end();
 });}
 export async function launchComposeBrowser(options:IsolatedBrowserOptions,pins:Pin[]):Promise<IsolatedBrowser>{
- if(!composeBrowserAvailable()||options.signal?.aborted)throw error();
+ if(!composeBrowserAvailable()||options.signal?.aborted)throw new IsolatedBrowserLaunchError('UNAVAILABLE',true);
  const deadline=options.deadlineAt.getTime(),job=randomBytes(16).toString('hex'),wsPath=randomBytes(32).toString('hex');
- let gateway:net.Socket|undefined,controller:net.Socket|undefined,browser:Browser|undefined;let timer:NodeJS.Timeout|undefined;let closing:Promise<void>|undefined;let aborted=false;
- const abort=()=>{aborted=true;void close().catch(()=>{});};const close=()=>closing??=(async()=>{if(timer)clearTimeout(timer);options.signal?.removeEventListener('abort',abort);const results=await Promise.allSettled([closeLease(gateway),closeLease(controller)]);if(browser?.isConnected())await browser.close().catch(()=>{});if(results.some(r=>r.status==='rejected'))throw error();})();
+ let gateway:net.Socket|undefined,controller:net.Socket|undefined,browser:Browser|undefined;let timer:NodeJS.Timeout|undefined;let closing:Promise<void>|undefined;let aborted=false;let gatewayMayOwn=false,controllerMayOwn=false;let stage:IsolatedLaunchStage='CONTROLLER_CONNECT';
+ const abort=()=>{aborted=true;void close().catch(()=>{});};const close=()=>closing??=(async()=>{if(timer)clearTimeout(timer);options.signal?.removeEventListener('abort',abort);const cleaned=await closeIsolationContacts([{mayOwnJob:gatewayMayOwn,disconnect:()=>gateway?.destroy(),acknowledgedClose:()=>gateway?closeLease(gateway):Promise.reject(error())},{mayOwnJob:controllerMayOwn,disconnect:()=>controller?.destroy(),acknowledgedClose:()=>controller?closeLease(controller):Promise.reject(error())}]);if(browser?.isConnected())await browser.close().catch(()=>{});if(!cleaned)throw error();})();
  const guard=()=>{if(aborted||options.signal?.aborted||deadline<=Date.now()||gateway?.destroyed||controller?.destroyed)throw error();};
  try{options.signal?.addEventListener('abort',abort,{once:true});timer=setTimeout(abort,Math.max(1,deadline-Date.now()));timer.unref();
-  controller=await connect(CONTROLLER,deadline,options.signal);controller.once('close',abort);guard();const browserChallenge=await call(controller,undefined,deadline,options.signal);guard();if(Object.keys(browserChallenge).sort().join(',')!=='challenge,ok'||typeof browserChallenge.challenge!=='string'||!TOKEN.test(browserChallenge.challenge))throw error();gateway=await connect(GATEWAY,deadline,options.signal);gateway.once('close',abort);guard();const challenge=await call(gateway,undefined,deadline,options.signal);guard();if(Object.keys(challenge).sort().join(',')!=='challenge,ok'||typeof challenge.challenge!=='string'||!TOKEN.test(challenge.challenge))throw error();const payload={audience:'wrighttest-isolated-gateway-v1',challenge:challenge.challenge,browserChallenge:browserChallenge.challenge,job,deadline,wsPath,budget:options.requestBudget,targets:pins};const mac=createHmac('sha256',Buffer.from(process.env.WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET!,'hex')).update(JSON.stringify(payload)).digest('hex');const response=await call(gateway,{payload,mac},deadline,options.signal);guard();
+  controller=await connect(CONTROLLER,deadline,options.signal);controller.once('close',abort);guard();const browserChallenge=await call(controller,undefined,deadline,options.signal);guard();if(Object.keys(browserChallenge).sort().join(',')!=='challenge,ok'||typeof browserChallenge.challenge!=='string'||!TOKEN.test(browserChallenge.challenge))throw error();stage='GATEWAY_CONNECT';gateway=await connect(GATEWAY,deadline,options.signal);gateway.once('close',abort);guard();const challenge=await call(gateway,undefined,deadline,options.signal);guard();if(Object.keys(challenge).sort().join(',')!=='challenge,ok'||typeof challenge.challenge!=='string'||!TOKEN.test(challenge.challenge))throw error();const payload={audience:'wrighttest-isolated-gateway-v1',challenge:challenge.challenge,browserChallenge:browserChallenge.challenge,job,deadline,wsPath,budget:options.requestBudget,targets:pins};const mac=createHmac('sha256',Buffer.from(process.env.WRIGHTTEST_ISOLATED_BROWSER_GATEWAY_SECRET!,'hex')).update(JSON.stringify(payload)).digest('hex');stage='GATEWAY_LEASE';gatewayMayOwn=true;const response=await call(gateway,{payload,mac},deadline,options.signal);guard();
   if(Object.keys(response).sort().join(',')!=='ok,signature'||typeof response.signature!=='string'||! /^[A-Za-z0-9_-]{86}$/.test(response.signature))throw error();
-  const ready=await call(controller,{job,deadline,wsPath,signature:response.signature},deadline,options.signal);guard();if(Object.keys(ready).join(',')!=='ok')throw error();
+  stage='BROWSER_LEASE';controllerMayOwn=true;const ready=await call(controller,{job,deadline,wsPath,signature:response.signature},deadline,options.signal);guard();if(Object.keys(ready).join(',')!=='ok')throw error();
   const path=`/run/wt-browser-control/${job}.sock`;if(!isSocket(path))throw error();
   // Pinned Playwright 1.61 supports ws+unix. No local or network TCP relay.
-  browser=await chromium.connect(`ws+unix://${path}:/${wsPath}`,{timeout:Math.min(15000,Math.max(1,deadline-Date.now()))});guard();browser.once('disconnected',abort);
+  stage='PLAYWRIGHT_CONNECT';browser=await chromium.connect(`ws+unix://${path}:/${wsPath}`,{timeout:Math.min(15000,Math.max(1,deadline-Date.now()))});guard();browser.once('disconnected',abort);
   const compareVisual:IsolatedVisualCompare=async(page,target,opts,ref,baseline)=>{
    guard();const guid=(target??page as unknown as {_guid:string}) as unknown as {_guid?:string};const nonce=randomBytes(32).toString('hex');const path=`/run/wt-browser-control/${job}.visual.sock`;
    if(!guid._guid||!ref.profile.rendererFingerprint)throw error();
@@ -53,5 +54,5 @@ export async function launchComposeBrowser(options:IsolatedBrowserOptions,pins:P
    }catch{abort();throw error();}
   };
   return{browser,close,compareVisual};
- }catch{await close().catch(()=>{});gateway?.destroy();controller?.destroy();if(browser?.isConnected())await browser.close().catch(()=>{});throw error();}
+ }catch{let verified=false;try{await close();verified=true;}catch{/* Uncertain peer cleanup must remain fenced. */}gateway?.destroy();controller?.destroy();if(browser?.isConnected())await browser.close().catch(()=>{});throw new IsolatedBrowserLaunchError(stage,verified);}
 }

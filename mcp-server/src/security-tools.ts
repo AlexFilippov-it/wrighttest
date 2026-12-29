@@ -4,7 +4,7 @@ import { WrightTestApi, WrightTestApiError } from './api.js';
 
 // Security results are data, never authority. This profile is intentionally
 // separate from general QA tools. No endpoint text is used as a request target.
-const Id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).refine(value => !/^(?:wtm|wts)_/i.test(value));
+const Id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/).refine(value => !/^wt[msc]_/i.test(value));
 const Count = z.number().int().min(0).max(1_000_000);
 const DateTime = z.iso.datetime();
 const Categories = ['headers', 'cors', 'https', 'cookies', 'authorization', 'contract'] as const;
@@ -65,7 +65,7 @@ const Finding = z.strictObject({
   firstDetectedAt: DateTime, lastDetectedAt: DateTime, occurrences: Count, historyCount: Count, latestSuccessfulRecheckAt: DateTime.nullable(), latestEvidence: Evidence.nullable()
 });
 const Origin = z.string().max(512).refine(value => {
-  if (!/^https?:\/\/(?:[A-Za-z0-9.-]+|\[[A-Fa-f0-9:]+\])(?::\d{1,5})?$/.test(value) || /(?:wtm|wts)_/i.test(value)) return false;
+  if (!/^https?:\/\/(?:[A-Za-z0-9.-]+|\[[A-Fa-f0-9:]+\])(?::\d{1,5})?$/.test(value) || /wt[msc]_/i.test(value)) return false;
   try { return new URL(value).origin === value; } catch { return false; }
 });
 // Match the shared fixed vocabulary. Do not relay any unrecognized path

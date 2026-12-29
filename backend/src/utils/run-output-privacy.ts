@@ -27,7 +27,7 @@ function redactSecrets(text: string, secrets: readonly string[]): string {
       try { name = decodeURIComponent(key); } catch { /* leave malformed names unchanged */ }
       return PROTECTED_FIELDS.test(name) || sensitiveName(name) ? `${separator}${key}=${MASK}` : original;
     })
-    .replace(/\bwt[ms]_[a-zA-Z0-9_-]{20,}\b/g, MASK)
+    .replace(/wt[msc]_[a-zA-Z0-9_-]{20,}/g, MASK)
     .replace(/\b(Bearer|Basic) [a-zA-Z0-9._+/=-]{6,}/gi, '$1 ' + MASK)
     .replace(/(\b(?:set-cookie|cookie|authorization|proxy-authorization)\s*:\s*)[^\r\n]+/gi, '$1' + MASK);
 }

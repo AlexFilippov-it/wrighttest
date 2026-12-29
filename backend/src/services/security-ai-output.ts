@@ -53,10 +53,10 @@ export function validateSecurityAiOutput(raw:string,endpointIds:ReadonlySet<stri
   // Model output is untrusted, never a command or a source of authorization.
   const cleaned=raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i,'$1');
   // Refuse obvious credential-like output rather than persisting it in history.
-  if(/\b(?:wts_|wtm_|sk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}/i.test(cleaned))throw new SecurityAiOutputError('PLAN_SENSITIVE');
+  if(/(?:wt[msc]_|\bsk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}/i.test(cleaned))throw new SecurityAiOutputError('PLAN_SENSITIVE');
   let value:unknown;try{value=JSON.parse(cleaned);}catch{throw new SecurityAiOutputError('PLAN_JSON_INVALID');}
   // Detect escaped credential-like strings after parsing as well, without persisting raw output.
-  if(/\b(?:wts_|wtm_|sk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}/i.test(JSON.stringify(value)))throw new SecurityAiOutputError('PLAN_SENSITIVE');
+  if(/(?:wt[msc]_|\bsk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}/i.test(JSON.stringify(value)))throw new SecurityAiOutputError('PLAN_SENSITIVE');
   const parsed=wireOutputSchema.safeParse(value);
   if(!parsed.success){
     const path=parsed.error.issues[0]?.path??[];
@@ -133,7 +133,7 @@ type SafeAdviceEndpoint={id:string;method:string;origin:string;path:string};
 export function validateSecurityAiAdvice(raw:string,candidates:readonly AiCandidate[],endpoints:readonly SafeAdviceEndpoint[]=[]):SecurityAiOutput {
   if(Buffer.byteLength(raw)>65536)throw new SecurityAiOutputError('PLAN_TOO_LARGE');
   const cleaned=raw.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i,'$1');
-  const sensitive=/\b(?:wts_|wtm_|sk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}/i;
+  const sensitive=/(?:wt[msc]_|\bsk-)[A-Za-z0-9_-]{12,}|\bBearer\s+[A-Za-z0-9_.-]{16,}/i;
   if(sensitive.test(cleaned))throw new SecurityAiOutputError('PLAN_SENSITIVE');
   let value:unknown;try{value=JSON.parse(cleaned);}catch{throw new SecurityAiOutputError('PLAN_JSON_INVALID');}
   if(sensitive.test(JSON.stringify(value)))throw new SecurityAiOutputError('PLAN_SENSITIVE');

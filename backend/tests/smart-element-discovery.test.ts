@@ -106,3 +106,21 @@ test('authenticated discovery sends only labels already supplied by the human',a
  assert(authenticatedDiscoveryIntent('Найди кнопку Найти с сохранённой авторизацией'));assert(!authenticatedDiscoveryIntent('Введи «use saved authentication»'));assert(!authenticatedDiscoveryIntent('Do not use saved authentication'));
  const browser=await launchChromium();try{const page=await browser.newPage();await page.route('http://auth-discovery-fixture.test/',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><h1>Customer private account</h1><p class="private-internal-marker">Unknown confidential text</p><p class="customer-secret-marker">Search</p><button>Search</button><input placeholder="Private value" value="Never send this"/>'}));await page.goto('http://auth-discovery-fixture.test/');const s=await collectDiscoverySnapshot(page,'http://auth-discovery-fixture.test',1,'Find Search with saved authentication',true);assert.ok(s.candidates.some(c=>c.name==='Search'));assert.doesNotMatch(JSON.stringify(s.candidates.map(({selector,...safe})=>safe)),/Customer private account|Unknown confidential text|Private value|Never send this|customer-secret-marker|private-internal-marker/);}finally{await browser.close();}
 });
+
+test('live Discovery refuses unrequested unique controls and negated interactions before runtime',()=>{
+ const s:DiscoverySnapshot={...snapshot,candidates:[{id:'settings',selector:'wt1:settings',role:'button',name:'Settings',kind:'control'},{id:'archive',selector:'wt1:archive',role:'button',name:'Archive record',kind:'control'},{id:'search',selector:'wt1:search',role:'searchbox',placeholder:'Search',kind:'control'},{id:'ref',selector:'wt1:ref',role:'textbox',placeholder:'Customer reference',kind:'control'}]};
+ const d=(action:DiscoveryDecision['actions'][0])=>({...decision(action),snapshotId:s.id});
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'click',candidateId:'archive',value:null}),'Find and click Settings'));
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'click',candidateId:'archive',value:null}),'Click Settings; do not click Archive record'));
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'click',candidateId:'archive',value:null}),'Click Settings on the Archive record page'));
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'click',candidateId:'archive',value:null}),'Click Settings or Archive record'));
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'click',candidateId:'archive',value:null}),'Verify visible text "Click Archive record"'));
+ assert.equal(validateDiscoveryDecision(s,d({action:'click',candidateId:'settings',value:null}),'Find and click Settings')[0].candidate?.id,'settings');
+ assert.equal(validateDiscoveryDecision(s,d({action:'click',candidateId:'settings',value:null}),'Find Settings and click it')[0].candidate?.id,'settings');
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'fill',candidateId:'search',value:'needle'}),'Find the search field but do not fill needle'));
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'press',candidateId:'search',value:'Enter'}),'Find the search field but do not press Enter'));
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'press',candidateId:'archive',value:'Enter'}),'Find the search field and press Enter'));
+ assert.equal(validateDiscoveryDecision(s,d({action:'press',candidateId:'search',value:'Enter'}),'Find the search field and press Enter')[0].candidate?.id,'search');
+ assert.throws(()=>validateDiscoveryDecision(s,d({action:'fill',candidateId:'ref',value:'needle'}),'Find the search field and enter needle'));
+ assert.equal(validateDiscoveryDecision(s,d({action:'fill',candidateId:'search',value:'needle'}),'Find the search field and enter needle')[0].candidate?.id,'search');
+});

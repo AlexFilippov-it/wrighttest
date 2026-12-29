@@ -515,3 +515,32 @@ test('recorder status and stop belong to their creator and still require an acti
   assert.deepEqual((await as(editor, 'POST', context + '/stop')).json(), { steps: [] });
   assert.equal((await as(editor, 'GET', context)).statusCode, 404);
 });
+
+test('GA historical foreign Run and batch metadata remain quarantined across list routes', async (t) => {
+  const { as, owner, viewer, outsider, projectA, projectB, checkIn, envIn } = await fixture(t);
+  const [check, ownEnv, foreignEnv] = await Promise.all([checkIn(projectA.id, 'Historical owned Check'), envIn(projectA.id, 'Own environment'), envIn(projectB.id, 'Foreign historical environment')]);
+  const canary='wtc_'+'T'.repeat(42)+'-', foreignDiagnostic='historical foreign diagnostic '+canary;
+  const badBatch=await prisma.testRunBatch.create({data:{testId:check.id,environmentId:foreignEnv.id,status:'FAILED',totalCases:1,completedCases:1,failedCases:1}});
+  const bad=await prisma.testRun.create({data:{testId:check.id,environmentId:foreignEnv.id,batchId:badBatch.id,batchOrder:0,status:'FAILED',dataCaseName:canary,error:foreignDiagnostic}});
+  const goodBatch=await prisma.testRunBatch.create({data:{testId:check.id,environmentId:ownEnv.id,status:'FAILED',totalCases:1,completedCases:1,failedCases:1}});
+  const good=await prisma.testRun.create({data:{testId:check.id,environmentId:ownEnv.id,batchId:goodBatch.id,batchOrder:0,status:'FAILED',dataCaseName:'Fixture case '+canary,error:'Ordinary diagnostic '+canary}});
+  const foreignCheck=await checkIn(projectB.id,'Foreign historical child');const foreignChild=await prisma.testRun.create({data:{testId:foreignCheck.id,environmentId:foreignEnv.id,batchId:goodBatch.id,batchOrder:1,status:'FAILED',error:'foreign child marker'}});
+  for(const principal of [owner,viewer]){
+    const list=await as(principal,'GET','/tests/'+check.id+'/runs');assert.equal(list.statusCode,200);assert(!list.body.includes(foreignEnv.id));assert(!list.body.includes(canary));assert(!list.body.includes('historical foreign diagnostic'));
+    const rows=list.json();assert.equal(rows.find((x:any)=>x.id===bad.id).environmentId,null);assert.equal(rows.find((x:any)=>x.id===bad.id).error,null);assert.equal(rows.find((x:any)=>x.id===good.id).environmentId,ownEnv.id);
+    const batch=await as(principal,'GET','/run-batches/'+badBatch.id);assert.equal(batch.statusCode,200);assert.equal(batch.json().environment,null);assert(!batch.body.includes(foreignEnv.id));assert(!batch.body.includes(foreignEnv.name));assert(!batch.body.includes(canary));assert(!batch.body.includes('historical foreign diagnostic'));
+    const ownBatch=await as(principal,'GET','/run-batches/'+goodBatch.id);assert.equal(ownBatch.statusCode,200);assert.equal(ownBatch.json().environment.id,ownEnv.id);assert(!ownBatch.body.includes(canary));assert(!ownBatch.body.includes(foreignChild.id));assert(!ownBatch.body.includes('foreign child marker'));if(principal.id===viewer.id){assert.equal(ownBatch.json().runs[0].error,null);assert.equal(rows.find((x:any)=>x.id===good.id).error,null);}else assert(ownBatch.body.includes('Ordinary diagnostic'));
+  }
+  for(const url of ['/run-batches/'+goodBatch.id,'/tests/'+check.id+'/runs']){const res=await as(owner,'GET',url,undefined,true);assert.equal(res.statusCode,200);assert(!res.body.includes(canary));assert(!res.body.includes('Ordinary diagnostic'));}
+  assert.equal((await as(outsider,'GET','/run-batches/'+badBatch.id)).statusCode,403);assert.equal((await as(outsider,'GET','/tests/'+check.id+'/runs')).statusCode,403);
+});
+
+test('GA historical foreign Run schedule and suite projections deny malformed linked rows', async(t)=>{
+ const {as,owner,viewer,outsider,projectA,projectB,checkIn,envIn}=await fixture(t);const [own,foreign,envA,envB]=await Promise.all([checkIn(projectA.id,'Owned QA'),checkIn(projectB.id,'Foreign secret check'),envIn(projectA.id,'Owned environment'),envIn(projectB.id,'Foreign environment')]);
+ const canary='wtc_'+'S'.repeat(43),foreignMarker='Foreign historical child diagnostic';
+ const foreignSuite=await prisma.suite.create({data:{projectId:projectB.id,name:'Foreign suite label',testIds:[foreign.id]}});const schedule=await prisma.schedule.create({data:{projectId:projectA.id,name:'Owned schedule',testId:own.id,suiteId:foreignSuite.id,environmentId:envA.id,cron:'0 0 1 1 *',enabled:false}});
+ const suite=await prisma.suiteRun.create({data:{projectId:projectA.id,suiteName:'Owned suite snapshot',environmentId:envA.id,executionMode:'INDEPENDENT',status:'FAILED',configSnapshot:{orderedTestIds:[own.id,foreign.id],mappings:[{sourceTestId:foreign.id,outputVariable:'FOREIGN',targetTestId:own.id,targetVariable:'INPUT',required:true}],dataCaseIndexes:{[foreign.id]:0}},outputMetadata:[{sourceTestId:foreign.id,targetTestId:own.id,outputVariable:'FOREIGN',targetVariable:'INPUT',type:'string',secret:false,value:canary}],error:'Ordinary suite '+canary}});
+ const ownRun=await prisma.testRun.create({data:{testId:own.id,environmentId:envA.id,scheduleId:schedule.id,suiteRunId:suite.id,suiteOrder:0,status:'FAILED',error:'Ordinary run '+canary}});const foreignRun=await prisma.testRun.create({data:{testId:foreign.id,environmentId:envB.id,scheduleId:schedule.id,suiteRunId:suite.id,suiteOrder:1,status:'FAILED',error:foreignMarker}});
+ for(const actor of [owner,viewer]){for(const url of ['/schedules/'+schedule.id+'/history','/suite-runs/'+suite.id]){const result=await as(actor,'GET',url);assert.equal(result.statusCode,200);for(const marker of [foreign.id,foreign.name,foreignRun.id,envB.id,foreignMarker,canary,foreignSuite.name])assert(!result.body.includes(marker));assert(result.body.includes(ownRun.id));if(actor.id===viewer.id)assert(!result.body.includes('Ordinary run'));}}
+ const api=await as(owner,'GET','/suite-runs/'+suite.id,undefined,true);assert.equal(api.statusCode,200);assert(!api.body.includes('Ordinary run'));assert(!api.body.includes(canary));assert.equal((await as(outsider,'GET','/suite-runs/'+suite.id)).statusCode,403);assert.equal((await as(outsider,'GET','/schedules/'+schedule.id+'/history')).statusCode,403);
+});

@@ -1,4 +1,4 @@
-# CI execution and CLI (local candidate; introduced in v0.6.0)
+# CI execution and CLI (v1.0.0 GA candidate)
 
 WrightTest executes an existing Check or Suite using its native queue and run history. The caller does not need Playwright, database credentials or an AI model. The CI target is a previously deployed staging build, not a deployment created by WrightTest.
 
@@ -10,7 +10,7 @@ WrightTest executes an existing Check or Suite using its native queue and run hi
 npm ci
 npm run build -w cli
 npm pack -w cli --pack-destination .
-npm install --global ./wrighttest-cli-0.9.0.tgz
+npm install --global ./wrighttest-cli-1.0.0.tgz
 wrighttest --version
 ```
 
@@ -51,8 +51,6 @@ npm exec --yes --package=allure-commandline@2.34.0 -- allure generate \
   ./wrighttest-results/allure-results --clean -o ./allure-report
 ```
 
-Java 17 is required. The output contains summary.json, JUnit XML and native Allure results. The actual Allure generator creates interactive HTML; retain it as a private artifact. Run/SuiteRun UI also has JUnit and Allure results downloads. Export uses safe structured metadata, stable identifiers and timings; raw request/response, DB parameters, DOM, trace, credentials and quarantined artifacts are not included. An export failure cannot be a successful requested gate. External GitHub/GitLab jobs have not yet been executed for this RC. They are explicitly deferred to the consolidated pre-publication acceptance: run the approved success and functional-assertion-failure workflows on both providers; ensure job verdict matches the CLI exit code and both positive/negative JUnit and Allure artifacts remain retrievable. An infrastructure or policy-denial result is separately exit 2 and must never turn a mandatory gate green. No push is required now, and the example files are not proof that hosted jobs passed.
+Java 17 is required. The output contains summary.json, JUnit XML and native Allure results. The actual Allure generator creates interactive HTML; retain it as a private artifact. Run/SuiteRun UI also has JUnit and Allure results downloads. Export uses safe structured metadata, stable identifiers and timings; raw request/response, DB parameters, DOM, trace, credentials and quarantined artifacts are not included. An export failure cannot be a successful requested gate. Final hosted GitHub/GitLab success, assertion-failure and infrastructure/policy gate evidence must be separately recorded in the [v1.0 acceptance](release/v1.0.0/release-notes.md). Use only authorized private test repositories and a trusted runner; templates do not prove hosted execution. Positive and negative JUnit/Allure artifacts must remain retrievable when the executed native Check produces a report. A denied-before-run request must not be turned into a fake native report. Exit 2 never makes a mandatory job green. No main repository push or publication is implied.
 
-For v0.8.0 quality gates, eligible read-only accessibility Checks can contribute safe structured verdicts to a native Suite with existing Browser/HTTP/SQL/contract Checks. Compare screenshot and synthetic Browser file operations are not supported by the scoped CI/recurring path in this MVP. Reports do not export raw quality images, file data or DOM. See the [runner capability matrix](visual-quality.md); no hosted v0.8.0 job is claimed.
-
-The v0.9.0 candidate adds a separately verified narrow isolated visual gate: actual synthetic CLI PASS0, CSS mismatch FAIL1, incompatible profile ERROR2 with matching JUnit/Allure, and one approved scheduler tick. New reference must be compatible and Owner approved; no ordinary fallback, raw protected screenshot export or automatic baseline promotion. The established native CLI exit codes are unchanged: no flake classification, incident state, diagnosis or issue status overrides an assertion failure. See the [candidate runner matrix](continuous-quality.md); no hosted v0.9.0 job is claimed.
+Eligible read-only accessibility Checks can contribute safe structured verdicts to a native Suite with existing Browser/HTTP/SQL/contract Checks. Browser file upload/download remain ineligible for native scoped CI and recurrence. Narrow isolated visual native comparison requires an exact compatible approved reference/profile and existing scope; actual earlier synthetic CLI PASS0, CSS mismatch FAIL1 and incompatible profile ERROR2 with matching safe reports were verified separately. No ordinary fallback, raw protected images or automatic baseline promotion. Failure groups, potentially-flaky status, incidents, AI diagnosis and issue state never override the original assertion verdict. See [supported capabilities](supported-capabilities.md) and [Continuous Quality](continuous-quality.md).

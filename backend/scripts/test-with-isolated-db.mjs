@@ -33,6 +33,7 @@ const environment = {
   ADMIN_EMAIL: `unit-admin-${suffix}@example.test`,
   ADMIN_PASSWORD: randomBytes(24).toString('base64url'),
   JWT_SECRET: randomBytes(48).toString('base64url'),
+  AUTH_STATE_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
   DATABASE_CREDENTIALS_ENCRYPTION_KEY: randomBytes(32).toString('hex'),
   NODE_ENV: 'test',
   OUTPUT_DIR: path.join(temporaryDirectory, 'output'),
@@ -40,6 +41,9 @@ const environment = {
   SCREENSHOTS_DIR: path.join(temporaryDirectory, 'screenshots'),
   AUTH_STATES_DIR: path.join(temporaryDirectory, 'auth-states')
 };
+// An installation .env may fix a shared BullMQ prefix. The Node test need
+// per-process prefixes to prevent unrelated test workers consuming each other's jobs.
+delete environment.BULLMQ_PREFIX;
 const { PrismaClient } = require('@prisma/client');
 const admin = new PrismaClient({ datasources: { db: { url: adminUrl.toString() } } });
 let databaseCreated = false;

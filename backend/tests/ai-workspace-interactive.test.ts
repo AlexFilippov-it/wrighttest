@@ -32,3 +32,30 @@ test('diagnostic rerun button exact prompt uses existing Check and data case wit
  assert.deepEqual(localInteractiveIntent('Run the existing Check with ID check-1 once, without changing its assertions or other steps. Report the factual outcome. Use exactly the existing data case index 3.'),{kind:'RUN_CHECK',checkId:'check-1',passive:false,dataCaseIndex:3});
  assert.equal(localInteractiveIntent('Run the existing Check with ID check-1 once, without changing its assertions or other steps. Report the factual outcome. Delete it.'),null);
 });
+
+test('untrusted model cannot patch or weaken assertions when the human asks only to add a step',()=>{
+ const original=[{action:'assertText' as const,selector:'#status',expected:'original assertion',options:{exact:true}},{action:'click' as const,selector:'#settings'}];
+ const patch=(expected:string,exact?:boolean)=>({kind:'EDIT_DRAFT' as const,checkId:'check-safe',edits:[{kind:'PATCH' as const,index:0,patch:{expected,...(exact===undefined?{}:{options:{exact}})}}]});
+ assert.throws(()=>applyInteractiveEdits(original,patch('invented alternative',false),['Add a step to click Settings; preserve existing assertions']));
+ assert.throws(()=>applyInteractiveEdits(original,patch('invented alternative'),['Change the expected text to "requested value"']));
+ assert.throws(()=>applyInteractiveEdits(original,patch('requested value',false),['Change step 1 expected text to "requested value"']));
+ assert.throws(()=>applyInteractiveEdits(original,patch('requested value'),['Change step 2 expected text to "requested value"']));
+ const explicit=applyInteractiveEdits(original,patch('requested value'),['Change step 1 expected text to "requested value" and keep all other assertions unchanged']);assert.equal(explicit[0].expected,'requested value');assert.equal(explicit[0].options?.exact,true);assert.equal(original[0].expected,'original assertion');
+ assert.throws(()=>applyInteractiveEdits([{...original[0],secret:true}],patch('requested value'),['Change step 1 expected text to "requested value"']));
+ assert.throws(()=>applyInteractiveEdits(original,{kind:'EDIT_DRAFT',checkId:'check-safe',edits:[{kind:'REMOVE',index:0}]},['Remove step 2']));
+ assert.throws(()=>applyInteractiveEdits(original,{kind:'EDIT_DRAFT',checkId:'check-safe',edits:[{kind:'MOVE',from:0,to:1}]},['Add a step']));
+});
+
+test('explicit numeric timeout wording and denied edit clauses respect exact selected step',()=>{
+ const original=[{action:'fill' as const,selector:'#search',value:'sample'},{action:'assertText' as const,selector:'#result',expected:'expected result',options:{exact:true}}];
+ const timeout={kind:'EDIT_DRAFT' as const,checkId:'check-safe',edits:[{kind:'PATCH' as const,index:0,patch:{options:{timeout:10000}}}]};
+ for(const prompt of ['Edit step 1 in the current Check: only change its timeout to 10000 milliseconds. Do not execute.','Измени шаг 1: установи таймаут на 10000','Измени шаг 1: установи таймаут до 10000','Edit step 1 timeout: 10000']){
+  const steps=applyInteractiveEdits(original,timeout,[prompt]);assert.deepEqual(steps,[{...original[0],options:{timeout:10000}},original[1]]);
+ }
+ assert.throws(()=>applyInteractiveEdits(original,timeout,['Do not change timeout to 10000 for step 1']));
+ assert.throws(()=>applyInteractiveEdits(original,timeout,['Измени шаг 1, но не меняй таймаут на 10000']));
+ const expected={kind:'EDIT_DRAFT' as const,checkId:'check-safe',edits:[{kind:'PATCH' as const,index:1,patch:{expected:'requested value'}}]};
+ assert.throws(()=>applyInteractiveEdits(original,expected,['Do not change expected text in step 2 to "requested value"']));
+ assert.throws(()=>applyInteractiveEdits(original,{kind:'EDIT_DRAFT',checkId:'check-safe',edits:[{kind:'REMOVE',index:0}]},['Do not remove step 1']));
+ assert.throws(()=>applyInteractiveEdits(original,{kind:'EDIT_DRAFT',checkId:'check-safe',edits:[{kind:'MOVE',from:0,to:1}]},['Do not move step 1 to 2']));
+});

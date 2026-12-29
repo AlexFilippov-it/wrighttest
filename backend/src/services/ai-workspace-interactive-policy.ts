@@ -21,22 +21,60 @@ export function validateAuthoredDraftSteps(steps:Step[],requests:readonly string
  return steps;
 }
 export function authoredDraftSteps(op:GenericOperation):Step[]{return op.kind==='CREATE_DRAFT'?op.steps as Step[]:op.kind==='EDIT_DRAFT'?op.edits.flatMap(e=>e.kind==='APPEND'||e.kind==='INSERT'?e.steps as Step[]:[]):[];}
+// Authorizing a generic edit does not authorize an arbitrary model-selected
+// PATCH/MOVE/REMOVE. Ground destructive or assertion-changing fields in the
+// latest human command; earlier dialogue can ground newly authored locators,
+// but cannot authorize a different change to the existing Check.
+const explicitEdit=/\b(?:change|replace|edit|update|modify|correct|set)\b|(?:измени[\p{L}]*|замени[\p{L}]*|поправ[\p{L}]*|исправ[\p{L}]*|обнови[\p{L}]*|поменяй|установи)/iu;
+const deniedPatch=/\b(?:do not|don\x27t|never|without)\s+(?:(?:ever|actually)\s+)?(?:change|replace|edit|update|modify|correct|set)\b[^.!?;\n]{0,40}(?:expected|value|selector|locator|timeout|nth|exact|step)|(?:не\s+(?:измени[\p{L}]*|замени[\p{L}]*|поправ[\p{L}]*|исправ[\p{L}]*|обнови[\p{L}]*|поменяй|меняй|изменяй|установи))[^.!?;\n]{0,40}(?:ожидаем|значени|селектор|локатор|таймаут|шаг)/iu;
+const deniedRemove=/\b(?:do not|don\x27t|never|without)\s+(?:remove|delete)\b|не\s+(?:удал[\p{L}]*|убирай|убери|убрать)/iu;
+const deniedMove=/\b(?:do not|don\x27t|never|without)\s+move\b|не\s+перемещ[\p{L}]*|не\s+перемести/iu;
+const preserveAssertions=/\b(?:preserve|keep|retain)\b[^.!?;\n]{0,80}\b(?:assertions?|expectations?)\b|\b(?:do not|don't|never)\s+(?:change|modify|weaken|remove|replace)\b[^.!?;\n]{0,80}\b(?:assertions?|expectations?)\b|(?:сохран[\p{L}]*|не\s+(?:меняй|изменяй|ослабляй|удаляй|заменяй))[^.!?;\n]{0,80}(?:assertion|ассер[тц][\p{L}]*|утвержден[\p{L}]*|ожидаем[\p{L}]*)/iu;
+function preservesAllAssertions(prompt:string){return [...prompt.matchAll(new RegExp(preserveAssertions.source,'giu'))].some(m=>!/\b(?:other|remaining)\b|остальн[\p{L}]*/iu.test(m[0]));}
+function explicitLiteral(prompt:string,value:string){
+ if(!value)return /(?:\bempty\s+(?:text|value)|пуст[\p{L}]*\s+(?:текст|значени)|""|«»)/iu.test(prompt);
+ const esc=value.normalize('NFC').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');return new RegExp('(?:^|[^\\p{L}\\p{N}_-])'+esc+'(?=$|[^\\p{L}\\p{N}_-])','u').test(prompt.normalize('NFC'));
+}
+function explicitStepIndices(prompt:string){return [...prompt.matchAll(/(?:\bsteps?\b|шаг[\p{L}]*)\s+(\d{1,2})\b/giu)].map(m=>Number(m[1])-1);}
+function stepTargetGrounded(copy:Step[],index:number,prompt:string,field:'selector'|'expected'|'value'|'options'){
+ const indices=explicitStepIndices(prompt);if(indices.length)return indices.length===1&&indices[0]===index;
+ const step=copy[index];if(step.selector&&explicitLiteral(prompt,step.selector))return true;
+ // A sole compatible step is unambiguous when the human expressly names the
+ // field to change; do not infer a target among multiple compatible steps.
+ const eligible=copy.flatMap((s,i)=>field==='expected'&&s.expected!==undefined||field==='value'&&s.value!==undefined||field==='selector'&&s.selector!==undefined||field==='options'&&s.options!==undefined?[i]:[]);
+ if(field==='selector'){
+  // Selector edits can be grounded in the new explicit locator and the
+  // single interaction step when the other selector is an assertion target.
+  const interactions=copy.flatMap((s,i)=>s.selector&&['click','fill','press','keyboardPress','selectOption','waitForSelector'].includes(s.action)?[i]:[]);
+  return eligible.length===1&&eligible[0]===index||interactions.length===1&&interactions[0]===index;
+ }
+ return eligible.length===1&&eligible[0]===index;
+}
+function validateInteractivePatch(copy:Step[],index:number,patch:Extract<Extract<GenericOperation,{kind:'EDIT_DRAFT'}>['edits'][number],{kind:'PATCH'}>['patch'],prompt:string){
+ const before=copy[index];if(!explicitEdit.test(prompt)||deniedPatch.test(prompt))throw bad();
+ if((patch.expected!==undefined||patch.options?.exact!==undefined||patch.options?.nth!==undefined)&&preservesAllAssertions(prompt))throw bad();
+ if(patch.selector!==undefined&&(!/(?:selector|locator|селектор|локатор)/iu.test(prompt)&&!explicitStepIndices(prompt).length||!stepTargetGrounded(copy,index,prompt,'selector')))throw bad();
+ if(patch.expected!==undefined){if(before.secret||!/(?:expected|expectation|assertion|ожидаем[\p{L}]*|утвержден[\p{L}]*|assert)/iu.test(prompt)||!explicitLiteral(prompt,patch.expected)||!stepTargetGrounded(copy,index,prompt,'expected'))throw bad();}
+ if(patch.value!==undefined){if(before.secret||!/(?:\b(?:value|input|text|url|address)\b|значени[\p{L}]*|текст|адрес|ввод)/iu.test(prompt)||!explicitLiteral(prompt,patch.value)||!stepTargetGrounded(copy,index,prompt,'value'))throw bad();}
+ if(patch.options?.exact!==undefined){const exact=patch.options.exact;if(!stepTargetGrounded(copy,index,prompt,'expected')||!(exact?/(?:\bexact(?:ly)?\b|точн[\p{L}]*|exact\s*[:=]\s*true)/iu.test(prompt):/(?:\bcontains\b|содерж[\p{L}]*|exact\s*[:=]\s*false)/iu.test(prompt)))throw bad();}
+ for(const field of ['timeout','nth'] as const){const value=patch.options?.[field];if(value!==undefined){const mention=field==='timeout'?'(?:timeout|таймаут)':'(?:nth|индекс|позиция)';if(!new RegExp(mention+'\\s*(?:(?:[:=]|to|на|до)\\s*)?'+value+'(?![0-9])','iu').test(prompt)||!stepTargetGrounded(copy,index,prompt,'options'))throw bad();}}
+}
 export function applyInteractiveEdits(original:Step[],op:Extract<GenericOperation,{kind:'EDIT_DRAFT'}>,requests:readonly string[],allowQuality=false){
- const copy=structuredClone(original);
+ const copy=structuredClone(original),latest=requests.at(-1)??'';
  for(const edit of op.edits){
   if(edit.kind==='APPEND'||edit.kind==='INSERT'){
    if(edit.kind==='INSERT'&&edit.index>copy.length)throw bad();
    const steps=validateAuthoredDraftSteps(edit.steps as Step[],requests,allowQuality);
    copy.splice(edit.kind==='APPEND'?copy.length:edit.index,0,...steps);
   }else if(edit.kind==='MOVE'){
-   if(edit.from>=copy.length||edit.to>=copy.length)throw bad();
+   if(edit.from>=copy.length||edit.to>=copy.length||deniedMove.test(latest)||!/(?:\bmove\b|перемест[\p{L}]*)/iu.test(latest)||!new RegExp('(?:\\bsteps?\\b|шаг[\\p{L}]*)\\s+'+(edit.from+1)+'\\b.{0,30}(?:to(?:\\s+position)?|на\\s+позицию)\\s+'+(edit.to+1)+'\\b','iu').test(latest))throw bad();
    const [item]=copy.splice(edit.from,1);copy.splice(edit.to,0,item);
   }else if(edit.kind==='REMOVE'){
-   if(edit.index>=copy.length||!requests.some(text=>/(?:удал|убери|убрать|remove|delete)/iu.test(text)))throw bad();copy.splice(edit.index,1);
+   if(edit.index>=copy.length||deniedRemove.test(latest)||!/(?:удал|убери|убрать|remove|delete)/iu.test(latest)||explicitStepIndices(latest).length!==1||explicitStepIndices(latest)[0]!==edit.index||preservesAllAssertions(latest)&&copy[edit.index].action.startsWith('assert'))throw bad();copy.splice(edit.index,1);
   }else if(edit.kind==='PATCH'){
    if(edit.index>=copy.length||!Object.keys(edit.patch).length)throw bad();
    // Only the requested fields change; existing options and all other step parameters remain intact.
-   const before=copy[edit.index];if(isQualityStep(before))throw bad();const next={...before,...edit.patch,...(edit.patch.options?{options:{...before.options,...edit.patch.options}}:{})} as Step;
+   const before=copy[edit.index];if(isQualityStep(before))throw bad();validateInteractivePatch(copy,edit.index,edit.patch,latest);const next={...before,...edit.patch,...(edit.patch.options?{options:{...before.options,...edit.patch.options}}:{})} as Step;
    if(edit.patch.selector)delete next.selectorCandidates;
    if(edit.patch.selector){if(!genericSafeLocator(edit.patch.selector)||!genericAuthoredLocatorsGrounded([{action:next.action,selector:edit.patch.selector} as Step],requests))throw bad();}
    if(!genericEqual(StepSchema.parse(next),next)||validateStepRequirements(next))throw bad();
