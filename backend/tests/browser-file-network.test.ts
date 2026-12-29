@@ -29,23 +29,31 @@ test('ordinary file network pins public addresses and denies local, mixed and cl
 test('real chromium resolves literal synthetic loopback only with explicit test permission',async()=>{
  const oldNode=process.env.NODE_ENV,oldFlag=process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK;
  process.env.NODE_ENV='test';process.env.WRIGHTTEST_HTTP_TEST_ALLOW_LOOPBACK='1';
- let hits=0;
- const server=createServer((req,res)=>{hits++;res.setHeader('content-type','text/html');res.end('<title>File fixture</title>');});
+ const hits:Array<{method:string|undefined;host:string|undefined;path:string|undefined}>=[];
+ // A data-URI icon prevents Chromium's asynchronous default /favicon.ico
+ // request from racing the denied navigation and inflating the hit count.
+ const server=createServer((req,res)=>{
+  hits.push({method:req.method,host:req.headers.host,path:req.url});
+  res.setHeader('content-type','text/html');
+  res.end('<!doctype html><title>File fixture</title><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22/%3E">');
+ });
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
  let browser:Awaited<ReturnType<typeof launchChromium>>|undefined;
  try{
   const address=server.address();assert.ok(address&&typeof address!=='string');
   const origin='http://127.0.0.1:'+address.port;
+  await assert.rejects(browserFileNetworkLaunchArgs([origin],resolver([]),{NODE_ENV:'test'}),denied);
   await assert.rejects(browserFileNetworkLaunchArgs(['http://alias.example:'+address.port],resolver([{address:'127.0.0.1',family:4}])),denied);
+  assert.deepEqual(hits,[]);
   const args=await browserFileNetworkLaunchArgs([origin]);
   browser=await launchChromium({args});
   const page=await browser.newPage();
-  assert.equal((await page.goto(origin))?.status(),200);
+  assert.equal((await page.goto(origin+'/file-fixture'))?.status(),200);
   assert.equal(await page.title(),'File fixture');
-  assert.ok(hits>=1);
-  const before=hits;
-  await assert.rejects(page.goto('http://unmapped-fixture.invalid:'+address.port,{timeout:3000}));
-  assert.equal(hits,before);
+  const expected=[{method:'GET',host:'127.0.0.1:'+address.port,path:'/file-fixture'}];
+  assert.deepEqual(hits,expected);
+  await assert.rejects(page.goto('http://unmapped-fixture.invalid:'+address.port+'/denied-fixture',{timeout:3000}));
+  assert.deepEqual(hits,expected);
  }finally{
   await browser?.close();
   await new Promise<void>(resolve=>server.close(()=>resolve()));

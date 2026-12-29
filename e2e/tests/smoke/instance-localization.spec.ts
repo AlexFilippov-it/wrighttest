@@ -18,6 +18,18 @@ async function expectAnyVisible(...locators: Array<ReturnType<import('@playwrigh
   }).toBe(true);
 }
 
+// The E2E global setup establishes English and global teardown restores the
+// original instance locale. Give each locale-changing case its own teardown
+// budget, even if a locator times out in the test body, so English smoke cases
+// cannot inherit the Russian/German locale from an interrupted test.
+test.afterEach(async ({ workspace }) => {
+  const restored = await workspace.adminApi.patch('/instance/settings/language', { data: { locale: 'en' } });
+  expect(restored.status(), 'Restore deterministic E2E locale after localization case').toBe(200);
+  const settings = await workspace.adminApi.get('/instance/locales');
+  expect(settings.status()).toBe(200);
+  expect((await settings.json() as { activeLocale: string }).activeLocale).toBe('en');
+});
+
 test('instance language is system-admin-only and imports merge without data loss', async ({ page, workspace }, testInfo) => {
   const anonymousApiContext = await request.newContext({ baseURL: apiBaseUrl });
   const viewerApiContext = await request.newContext({
@@ -94,10 +106,16 @@ test('instance language is system-admin-only and imports merge without data loss
     await expect(page.getByRole('heading', { name: 'Уведомления', exact: true })).toBeVisible();
     await expect(page.getByText('Каналы уведомлений не настроены')).toBeVisible();
     await page.getByRole('button', { name: 'Добавить канал' }).click();
-    await page.getByRole('menuitem', { name: 'Добавить Telegram' }).click();
-    await expect(page.getByText('Название уведомления')).toBeVisible();
-    await expect(page.getByText('Правила уведомлений')).toBeVisible();
-    await page.getByRole('dialog').getByRole('button', { name: 'Отмена' }).click();
+    const channelDialog = page.getByRole('dialog');
+    await expect(channelDialog.getByText('Добавить Telegram', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByText('Название уведомления', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByText('Токен бота Telegram', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByText('ID чата Telegram', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByRole('checkbox', { name: 'Неудачные запуски' })).toBeChecked();
+    await expect(channelDialog.getByRole('checkbox', { name: 'Восстановленные проверки' })).toBeChecked();
+    await expect(channelDialog.getByRole('checkbox', { name: 'Успешные запуски' })).not.toBeChecked();
+    await expect(channelDialog.getByRole('checkbox', { name: 'Утверждаю адрес уведомлений.' })).not.toBeChecked();
+    await channelDialog.getByRole('button', { name: 'Отмена' }).click();
 
     await page.locator(`.wt-shell-navigation a[href="/projects/${workspace.projectId}/checks"]`).click();
     await page.getByRole('link', { name: workspace.checkName }).click();
@@ -252,9 +270,15 @@ test('Russian translation covers dashboard and project checks, suites, runs, and
     await expect(page.getByRole('button', { name: 'Добавить канал' })).toHaveCount(1);
     await page.screenshot({ path: testInfo.outputPath('alerts-actions-1280.png') });
     await page.getByRole('button', { name: 'Добавить канал' }).click();
-    await expect(page.getByRole('menuitem', { name: 'Добавить Telegram' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Добавить Slack' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    const channelDialog = page.getByRole('dialog');
+    await expect(channelDialog.getByText('Добавить Telegram', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByText('Токен бота Telegram', { exact: true })).toBeVisible();
+    await channelDialog.getByRole('combobox').click();
+    await page.getByText('Slack', { exact: true }).last().click();
+    await expect(channelDialog.getByText('Добавить Slack', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByText('URL webhook Slack', { exact: true })).toBeVisible();
+    await expect(channelDialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+    await channelDialog.getByRole('button', { name: 'Отмена' }).click();
 
     await projectNav('authentication').click();
     await expect(page.getByRole('heading', { name: 'Аутентификация', exact: true }).first()).toBeVisible();
